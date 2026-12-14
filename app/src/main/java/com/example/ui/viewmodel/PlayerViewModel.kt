@@ -9,11 +9,11 @@ import com.example.data.local.SettingsDataStore
 import com.example.data.repository.PiFlixRepository
 import com.example.domain.model.Track
 import com.example.domain.model.TrackLyrics
-import com.example.player.ArtworkColorExtractor
 import com.example.player.ArtworkGlowColors
 import com.example.player.MusicPlayerController
 import com.example.player.PlayerUiState
 import com.example.player.SleepTimerOption
+import com.example.ui.theme.DefaultGlowDark
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,10 +29,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 data class LyricsUiState(
-    val isLoading: Boolean = false,
     val lyrics: TrackLyrics? = null,
-    val activeLineIndex: Int = -1,
-    val autoScrollPaused: Boolean = false
+    val isLoading: Boolean = false,
+    val autoScrollPaused: Boolean = false,
+    val activeLineIndex: Int = -1
 )
 
 class PlayerViewModel(
@@ -45,10 +45,11 @@ class PlayerViewModel(
 
     val playerState: StateFlow<PlayerUiState> = playerController.state
 
+    // Static theme colors instead of song album art color extraction
     private val _glowColors = MutableStateFlow(
         ArtworkGlowColors(
-            dominant = Color(0xFF281216),
-            accent = Color(0xFFE50914)
+            dominant = DefaultGlowDark,
+            accent = Color(0xFFC1121F)
         )
     )
     val glowColors: StateFlow<ArtworkGlowColors> = _glowColors.asStateFlow()
@@ -70,26 +71,14 @@ class PlayerViewModel(
     private fun observeTrackChanges() {
         viewModelScope.launch {
             playerController.state
-                .map { it.currentTrack?.id to it.currentTrack?.artworkModel }
+                .map { it.currentTrack?.id }
                 .distinctUntilChanged()
-                .collect { (trackId, artwork) ->
+                .collect { trackId ->
                     if (trackId == null) {
                         lyricsPollJob?.cancel()
                         loadedLyricsTrackId = null
                         _lyricsState.value = LyricsUiState()
                         return@collect
-                    }
-
-                    // Extract album-art radial glow colors
-                    viewModelScope.launch {
-                        val extracted = ArtworkColorExtractor.extract(
-                            context = appContext,
-                            imageLoader = imageLoader,
-                            model = artwork,
-                            fallbackPrimary = Color(0xFF281216),
-                            fallbackAccent = Color(0xFFE50914)
-                        )
-                        _glowColors.value = extracted
                     }
 
                     if (loadedLyricsTrackId != trackId) {
@@ -164,65 +153,54 @@ class PlayerViewModel(
     fun moveQueueItem(from: Int, to: Int) = playerController.moveQueueItem(from, to)
     fun removeFromQueue(index: Int) = playerController.removeFromQueue(index)
     fun clearUpcomingQueue() = playerController.clearUpcomingQueue()
-    fun playNext(track: Track) {
-        playerController.playNextInQueue(track)
-        _statusMessages.tryEmit("Playing \"${track.title}\" next")
-    }
-
-    fun addToQueue(track: Track) {
-        playerController.addToQueue(track)
-        _statusMessages.tryEmit("Added \"${track.title}\" to queue")
-    }
-
-    fun startVibeQueue(seedTrack: Track) {
-        viewModelScope.launch {
-            _statusMessages.tryEmit("Building Vibe Queue from ${seedTrack.title}...")
-            val seedRes = repository.getSeedMix(seedTrack.id, count = 24, mode = "vibe")
-            val queue = listOf(seedTrack) + seedRes.getOrDefault(emptyList()).filter { it.id != seedTrack.id }
-            playerController.playQueue(queue, startIndex = 0, vibeMode = true, automixSet = false)
-        }
-    }
-
-    fun startAutoMixSet(seedTrack: Track) {
-        viewModelScope.launch {
-            _statusMessages.tryEmit("Generating harmonic AutoMix set...")
-            val mixRes = repository.getSeedMix(seedTrack.id, count = 24, mode = null)
-            val queue = listOf(seedTrack) + mixRes.getOrDefault(emptyList()).filter { it.id != seedTrack.id }
-            settingsDataStore.setAutomixEnabled(true)
-            playerController.playQueue(queue, startIndex = 0, vibeMode = false, automixSet = true)
-        }
-    }
+    fun playNext(track: Track) = playerController.playNextInQueue(track)
+    fun addToQueue(track: Track) = playerController.addToQueue(track)
 
     fun toggleCurrentFavorite() {
-        val current = playerState.value.currentTrack ?: return
+        val tr = playerState.value.currentTrack ?: return
         viewModelScope.launch {
-            repository.toggleFavorite(current.id).onSuccess { fav ->
-                playerController.updateFavoriteStatus(current.id, fav)
-                _statusMessages.tryEmit(if (fav) "Saved to Favorites" else "Removed from Favorites")
+            repository.toggleFavorite(tr.id).onSuccess { isFav ->
+                playerController.updateFavoriteStatus(tr.id, isFav)
+            }
+        }
+    }
+
+    fun startVibeQueue(track: Track) {
+        viewModelScope.launch {
+            repository.getSeedMix(trackId = track.id, mode = "vibe").onSuccess { tracks ->
+                if (tracks.isNotEmpty()) {
+                    playerController.playQueue(tracks, startIndex = 0)
+                }
+            }
+        }
+    }
+
+    fun startAutoMixSet(track: Track) {
+        viewModelScope.launch {
+            repository.getSeedMix(trackId = track.id, mode = "automix").onSuccess { tracks ->
+                if (tracks.isNotEmpty()) {
+                    playerController.playQueue(tracks, startIndex = 0)
+                }
             }
         }
     }
 
     fun saveQueueAsPlaylist(name: String) {
-        val ids = playerState.value.queue.map { it.id }
-        if (ids.isEmpty()) return
         viewModelScope.launch {
-            repository.createPlaylistFromQueue(name, ids).onSuccess { savedName ->
-                _statusMessages.tryEmit("Saved queue as \"$savedName\"")
-            }.onFailure { err ->
-                _statusMessages.tryEmit(err.localizedMessage ?: "Could not save queue")
+            val trackIds = playerState.value.queue.map { it.id }
+            if (trackIds.isNotEmpty()) {
+                repository.createPlaylistFromQueue(name, trackIds)
+                _statusMessages.tryEmit("Saved queue as \"$name\"")
             }
         }
     }
-
-    fun setSleepTimer(option: SleepTimerOption) = playerController.setSleepTimer(option)
 
     fun setAutomixEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsDataStore.setAutomixEnabled(enabled) }
     }
 
-    fun setAutomixSeconds(seconds: Float) {
-        viewModelScope.launch { settingsDataStore.setAutomixSeconds(seconds) }
+    fun setAutomixSeconds(sec: Float) {
+        viewModelScope.launch { settingsDataStore.setAutomixSeconds(sec) }
     }
 
     fun setSameAlbumGapless(enabled: Boolean) {
@@ -234,13 +212,17 @@ class PlayerViewModel(
     }
 
     fun setVibeEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsDataStore.setVibeEnabled(enabled)
-            playerController.setVibeMode(enabled)
-        }
+        viewModelScope.launch { settingsDataStore.setVibeEnabled(enabled) }
     }
 
     fun setEqBands(bass: Float, mid: Float, treble: Float) {
         viewModelScope.launch { settingsDataStore.setEqBands(bass, mid, treble) }
+    }
+
+    fun setSleepTimer(option: SleepTimerOption) {
+        playerController.setSleepTimer(option)
+        _statusMessages.tryEmit(
+            if (option == SleepTimerOption.OFF) "Sleep timer turned off" else "Sleep timer set to ${option.label}"
+        )
     }
 }

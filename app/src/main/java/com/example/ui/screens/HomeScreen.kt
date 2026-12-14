@@ -80,16 +80,6 @@ import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.HomeUiState
 import java.util.Locale
 
-private data class HomeModuleDef(
-    val index: String,
-    val title: String,
-    val subtitle: String,
-    val icon: ImageVector,
-    val accent: Color,
-    val tag: String,
-    val onClick: () -> Unit
-)
-
 @Composable
 fun HomeScreen(
     homeState: HomeUiState,
@@ -122,63 +112,6 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val condensed = rememberScrollCondenseState(listState)
     LaunchedEffect(condensed) { onScrollCondenseChange(condensed) }
-
-    val modules = listOf(
-        HomeModuleDef(
-            index = "01",
-            title = stringResource(R.string.module_audio_hub),
-            subtitle = stringResource(R.string.module_audio_hub_sub),
-            icon = Icons.Default.LibraryMusic,
-            accent = colors.accentCrimson,
-            tag = "home_mod_audio",
-            onClick = onOpenAudioHub
-        ),
-        HomeModuleDef(
-            index = "02",
-            title = stringResource(R.string.module_liked_songs),
-            subtitle = "${favoriteIds.size} ${stringResource(R.string.module_liked_songs_sub)}",
-            icon = Icons.Default.Favorite,
-            accent = colors.accentCrimson,
-            tag = "home_mod_liked",
-            onClick = onOpenLikedSongs
-        ),
-        HomeModuleDef(
-            index = "03",
-            title = stringResource(R.string.module_playlists),
-            subtitle = stringResource(R.string.module_playlists_sub),
-            icon = Icons.AutoMirrored.Filled.QueueMusic,
-            accent = colors.accentCopperBright,
-            tag = "home_mod_playlists",
-            onClick = onOpenPlaylists
-        ),
-        HomeModuleDef(
-            index = "04",
-            title = stringResource(R.string.module_downloads),
-            subtitle = "${homeState.offlineCount} ${stringResource(R.string.module_downloads_sub)}",
-            icon = Icons.Default.DownloadDone,
-            accent = colors.accentGreen,
-            tag = "home_mod_downloads",
-            onClick = onOpenOfflineDownloads
-        ),
-        HomeModuleDef(
-            index = "05",
-            title = stringResource(R.string.module_stats),
-            subtitle = stringResource(R.string.module_stats_sub),
-            icon = Icons.Default.BarChart,
-            accent = colors.accentCopperBright,
-            tag = "home_mod_stats",
-            onClick = onOpenStats
-        ),
-        HomeModuleDef(
-            index = "06",
-            title = stringResource(R.string.module_party),
-            subtitle = stringResource(R.string.module_party_sub),
-            icon = Icons.Default.Groups,
-            accent = colors.accentCrimson,
-            tag = "home_mod_party",
-            onClick = onOpenWatchParty
-        )
-    )
 
     Column(
         modifier = Modifier
@@ -747,79 +680,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        // ./modules 2-column grid matching #fx-tour
-        item {
-            Text(
-                text = stringResource(R.string.modules_section),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textMuted
-            )
-        }
-        items(modules.chunked(2)) { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                pair.forEach { mod ->
-                    ClayPanel(
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag(mod.tag)
-                            .clickable(onClick = mod.onClick),
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ClayInsetBox(
-                                    modifier = Modifier.size(38.dp),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = mod.icon,
-                                            contentDescription = null,
-                                            tint = mod.accent,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = mod.index,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.textDim
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = mod.title.uppercase(Locale.US),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = mod.subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        }
     }
+}
 }

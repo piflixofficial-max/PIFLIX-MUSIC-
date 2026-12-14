@@ -97,6 +97,7 @@ import com.example.ui.components.PillTabSpec
 import com.example.ui.components.PushOverDrawerContainer
 import com.example.ui.components.QuickMenuAction
 import com.example.ui.components.TrackOptionsSheet
+import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.LoginScreen
@@ -272,20 +273,20 @@ private fun AuthenticatedAppShell(
             RailTabItem(0, R.string.nav_home, Icons.Default.Home, "nav_home"),
             RailTabItem(1, R.string.nav_library, Icons.Default.LibraryMusic, "nav_library"),
             RailTabItem(2, R.string.nav_playlists, Icons.AutoMirrored.Filled.QueueMusic, "nav_playlists"),
-            RailTabItem(3, R.string.nav_party_stats, Icons.Default.GraphicEq, "nav_party_stats")
+            RailTabItem(3, R.string.module_downloads, Icons.Default.DownloadDone, "nav_downloads")
         )
     }
 
     val navHomeLabel = stringResource(R.string.nav_home)
     val navLibraryLabel = stringResource(R.string.nav_library)
     val navPlaylistsLabel = stringResource(R.string.nav_playlists)
-    val navStatsLabel = stringResource(R.string.nav_party_stats)
+    val navDownloadsLabel = stringResource(R.string.module_downloads)
 
     val pillTabs = remember(
         navHomeLabel,
         navLibraryLabel,
         navPlaylistsLabel,
-        navStatsLabel,
+        navDownloadsLabel,
         homeState.resumeTrack,
         colors
     ) {
@@ -406,34 +407,11 @@ private fun AuthenticatedAppShell(
             ),
             PillTabSpec(
                 index = 3,
-                label = navStatsLabel,
-                activeIcon = Icons.Filled.GraphicEq,
-                inactiveIcon = Icons.Outlined.GraphicEq,
-                tag = "nav_party_stats",
-                shortcuts = listOf(
-                    QuickMenuAction(
-                        title = "Listening Stats",
-                        subtitle = "Top tracks & listening minutes",
-                        icon = Icons.Default.BarChart,
-                        accent = colors.accentCopperBright,
-                        tag = "shortcut_stats_view",
-                        onClick = {
-                            requestedPartyStatsTab = 0
-                            selectTab(3)
-                        }
-                    ),
-                    QuickMenuAction(
-                        title = "Listen Party Room",
-                        subtitle = "Host or join synced playback",
-                        icon = Icons.Default.Groups,
-                        accent = colors.accentCrimson,
-                        tag = "shortcut_party_view",
-                        onClick = {
-                            requestedPartyStatsTab = 1
-                            selectTab(3)
-                        }
-                    )
-                )
+                label = navDownloadsLabel,
+                activeIcon = Icons.Filled.DownloadDone,
+                inactiveIcon = Icons.Filled.DownloadDone,
+                tag = "nav_downloads",
+                shortcuts = emptyList()
             )
         )
     }
@@ -710,27 +688,18 @@ private fun AuthenticatedAppShell(
                                             }
                                         )
 
-                                        3 -> PartyAndStatsScreen(
-                                            statsState = statsState,
-                                            partyState = partyState,
-                                            currentTrack = playerState.currentTrack,
+                                        3 -> DownloadsScreen(
+                                            libraryState = libraryState,
+                                            currentTrackId = playerState.currentTrack?.id,
                                             imageLoader = container.networkModule.imageLoader,
                                             bottomContentPadding = contentBottomPadding,
-                                            requestedTab = requestedPartyStatsTab,
-                                            onConsumeRequestedTab = { requestedPartyStatsTab = null },
                                             onOpenDrawer = { drawerOpen = true },
-                                            onScrollCondenseChange = {
-                                                if (pagerState.currentPage == 3) isNavCondensed = it
-                                            },
-                                            onSelectStatsPeriod = { partyStatsVm.loadStats(it) },
-                                            onJoinCodeChange = { partyStatsVm.updateJoinCode(it) },
-                                            onJoinParty = { partyStatsVm.joinParty() },
-                                            onHostFromCurrentTrack = { tr ->
-                                                partyStatsVm.startPartyFromTrack(tr, playerState.positionMs / 1000.0)
-                                            },
-                                            onLeaveParty = { partyStatsVm.leaveParty() },
-                                            onChatInputChange = { partyStatsVm.updateChatInput(it) },
-                                            onSendChat = { partyStatsVm.sendChat() }
+                                            onScrollCondenseChange = { isNavCondensed = it },
+                                            onPlayTrack = { tr: Track, list: List<Track> -> libraryVm.playTrackInList(tr, list) },
+                                            onMoreOptions = { tr ->
+                                                sheetTrack = tr
+                                                sheetFromPlaylistId = null
+                                            }
                                         )
                                     }
                                 }

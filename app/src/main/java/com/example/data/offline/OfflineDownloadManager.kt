@@ -13,18 +13,25 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Collections
+import java.util.LinkedHashSet
 
+/**
+ * Manages offline downloads ensuring songs are downloaded strictly one by one (serial queue)
+ * and requesting only one song at a time from the network, complete with all metadata, artwork, and lyrics.
+ */
 class OfflineDownloadManager(
     context: Context,
     private val okHttpClient: OkHttpClient,
@@ -34,18 +41,30 @@ class OfflineDownloadManager(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val offlineDir = File(context.filesDir, "offline").apply { mkdirs() }
-    private val activeJobs = ConcurrentHashMap<Int, Job>()
 
     private val _downloads = MutableStateFlow<Map<Int, DownloadProgress>>(emptyMap())
     val downloads: StateFlow<Map<Int, DownloadProgress>> = _downloads.asStateFlow()
 
+    // FIFO queue ensuring songs are downloaded strictly one by one
+    private val downloadQueue = Collections.synchronizedList(mutableListOf<Track>())
+    private val queuedTrackIds = Collections.synchronizedSet(LinkedHashSet<Int>())
+    private var workerJob: Job? = null
+    private var activeDownloadJob: Job? = null
+    private var activeTrackId: Int? = null
+
+    init {
+        startWorker()
+    }
+
     fun enqueue(track: Track) {
-        if (activeJobs.containsKey(track.id)) return
-        val job = scope.launch {
-            downloadInternal(track)
+        if (track.isOfflineCached) return
+        synchronized(downloadQueue) {
+            if (queuedTrackIds.contains(track.id)) return
+            if (_downloads.value[track.id]?.isCompleted == true) return
+            queuedTrackIds.add(track.id)
+            downloadQueue.add(track)
+            _downloads.update { it + (track.id to DownloadProgress(track.id, 0f)) }
         }
-        activeJobs[track.id] = job
-        job.invokeOnCompletion { activeJobs.remove(track.id) }
     }
 
     fun enqueueAll(tracks: List<Track>) {
@@ -53,12 +72,19 @@ class OfflineDownloadManager(
     }
 
     fun cancel(trackId: Int) {
-        activeJobs.remove(trackId)?.cancel()
+        synchronized(downloadQueue) {
+            queuedTrackIds.remove(trackId)
+            downloadQueue.removeIf { it.id == trackId }
+        }
+        if (activeTrackId == trackId) {
+            activeDownloadJob?.cancel()
+            activeTrackId = null
+        }
         _downloads.update { it - trackId }
     }
 
     suspend fun removeOffline(trackId: Int) = withContext(Dispatchers.IO) {
-        activeJobs.remove(trackId)?.cancel()
+        cancel(trackId)
         dao.getById(trackId)?.let { entity ->
             runCatching { File(entity.localAudioPath).delete() }
             entity.localPosterPath?.let { path -> runCatching { File(path).delete() } }
@@ -67,7 +93,30 @@ class OfflineDownloadManager(
         _downloads.update { it - trackId }
     }
 
-    private suspend fun downloadInternal(track: Track) {
+    private fun startWorker() {
+        workerJob = scope.launch {
+            while (isActive) {
+                val nextTrack = synchronized(downloadQueue) {
+                    if (downloadQueue.isNotEmpty()) downloadQueue.removeAt(0) else null
+                }
+                if (nextTrack != null) {
+                    queuedTrackIds.remove(nextTrack.id)
+                    activeTrackId = nextTrack.id
+                    val job = launch {
+                        downloadWithMetadata(nextTrack)
+                    }
+                    activeDownloadJob = job
+                    job.join()
+                    activeTrackId = null
+                    activeDownloadJob = null
+                } else {
+                    delay(300L)
+                }
+            }
+        }
+    }
+
+    private suspend fun downloadWithMetadata(track: Track) {
         _downloads.update { it + (track.id to DownloadProgress(track.id, 0f)) }
 
         val tempAudio = File(offlineDir, "track_${track.id}.tmp")
@@ -75,6 +124,7 @@ class OfflineDownloadManager(
         val posterFile = File(offlineDir, "poster_${track.id}.jpg")
 
         try {
+            // 1. Download audio stream (requesting only one song at a time)
             val streamReq = Request.Builder().url(PiFlixConfig.streamUrl(track.id)).build()
             okHttpClient.newCall(streamReq).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -108,6 +158,7 @@ class OfflineDownloadManager(
                 tempAudio.delete()
             }
 
+            // 2. Download artwork poster with metadata
             val savedPosterPath: String? = runCatching {
                 val posterReq = Request.Builder().url(PiFlixConfig.posterUrl(track.id, 640)).build()
                 okHttpClient.newCall(posterReq).execute().use { resp ->
@@ -120,11 +171,13 @@ class OfflineDownloadManager(
                 }
             }.getOrNull()
 
+            // 3. Fetch synchronized lyrics metadata
             val lyricsJson: String? = runCatching {
                 val lyrics = api.getLyrics(track.id)
                 moshi.adapter(LyricsResponse::class.java).toJson(lyrics)
             }.getOrNull()
 
+            // 4. Save entity with complete track metadata into local DAO
             val entity = OfflineTrackEntity(
                 trackId = track.id,
                 title = track.title,

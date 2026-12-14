@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -371,24 +372,19 @@ fun NowPlayingOverlay(
     var showSaveQueueDialog by remember { mutableStateOf(false) }
     var saveQueueName by remember { mutableStateOf("") }
 
-    val animDom by animateColorAsState(glowColors.dominant, tween(500), label = "glow_dom")
-    val animAcc by animateColorAsState(glowColors.accent, tween(500), label = "glow_acc")
+    val animAcc = colors.accentCrimson
 
     SwipeBackAnywhereContainer(onBack = onCollapse) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        animDom.copy(alpha = if (colors.isDark) 0.78f else 0.28f),
-                        colors.canvasBg,
-                        colors.canvasBg
-                    )
-                )
-            )
-            .safeDrawingPadding()
-    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = colors.canvasBg
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(colors.canvasBg)
+                    .safeDrawingPadding()
+            ) {
         Column(
             modifier = Modifier
                 .widthIn(max = 760.dp)
@@ -448,12 +444,11 @@ fun NowPlayingOverlay(
                 }
             }
 
-            // Tab Bar: DECK | LYRICS | QUEUE | AUDIO
+            // Tab Bar: DECK | LYRICS | QUEUE
             val tabs = listOf(
                 stringResource(R.string.tab_hud_art),
                 stringResource(R.string.tab_hud_lyrics),
-                stringResource(R.string.tab_hud_queue),
-                stringResource(R.string.tab_hud_audio)
+                stringResource(R.string.tab_hud_queue)
             )
             TabRow(
                 selectedTabIndex = selectedTab,
@@ -518,56 +513,46 @@ fun NowPlayingOverlay(
                     onClearUpcoming = onClearUpcoming,
                     onOpenSaveDialog = { showSaveQueueDialog = true }
                 )
-
-                3 -> AudioAndSleepTab(
-                    playerState = playerState,
-                    onAutomixEnabledChange = onAutomixEnabledChange,
-                    onAutomixSecondsChange = onAutomixSecondsChange,
-                    onSameAlbumGaplessChange = onSameAlbumGaplessChange,
-                    onNormalizeVolumeChange = onNormalizeVolumeChange,
-                    onVibeEnabledChange = onVibeEnabledChange,
-                    onEqChange = onEqChange,
-                    onSleepTimerSelect = onSleepTimerSelect
-                )
             }
+        }
+
+        if (showSaveQueueDialog) {
+            AlertDialog(
+                onDismissRequest = { showSaveQueueDialog = false },
+                containerColor = colors.panelSurface,
+                title = { Text(stringResource(R.string.queue_save_playlist), color = colors.textPrimary) },
+                text = {
+                    OutlinedTextField(
+                        value = saveQueueName,
+                        onValueChange = { saveQueueName = it },
+                        placeholder = { Text(stringResource(R.string.playlist_name_hint)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("save_queue_name_input")
+                    )
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (saveQueueName.isNotBlank()) {
+                                onSaveQueueAsPlaylist(saveQueueName.trim())
+                                saveQueueName = ""
+                                showSaveQueueDialog = false
+                            }
+                        },
+                        modifier = Modifier.testTag("save_queue_confirm_btn")
+                    ) {
+                        Text(stringResource(R.string.create_btn))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showSaveQueueDialog = false }) {
+                        Text(stringResource(R.string.cancel_btn))
+                    }
+                }
+            )
         }
     }
     }
-
-    if (showSaveQueueDialog) {
-        AlertDialog(
-            onDismissRequest = { showSaveQueueDialog = false },
-            containerColor = colors.panelSurface,
-            title = { Text(stringResource(R.string.queue_save_playlist), color = colors.textPrimary) },
-            text = {
-                OutlinedTextField(
-                    value = saveQueueName,
-                    onValueChange = { saveQueueName = it },
-                    placeholder = { Text(stringResource(R.string.playlist_name_hint)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("save_queue_name_input")
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        if (saveQueueName.isNotBlank()) {
-                            onSaveQueueAsPlaylist(saveQueueName.trim())
-                            saveQueueName = ""
-                            showSaveQueueDialog = false
-                        }
-                    },
-                    modifier = Modifier.testTag("save_queue_confirm_btn")
-                ) {
-                    Text(stringResource(R.string.create_btn))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSaveQueueDialog = false }) {
-                    Text(stringResource(R.string.cancel_btn))
-                }
-            }
-        )
     }
 }
 
@@ -900,17 +885,22 @@ private fun LyricsHudTab(
     val listState = rememberLazyListState()
     val lyrics = lyricsState.lyrics
 
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress && lyrics?.found == true) {
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+
+    LaunchedEffect(isUserDragging) {
+        if (isUserDragging && lyrics?.found == true) {
             onAutoScrollPausedChange(true)
         }
     }
 
-    // Synced lyrics scroll
+    // Synced lyrics scroll - keeps active line centered in the middle of the viewport
     LaunchedEffect(lyricsState.activeLineIndex, lyricsState.autoScrollPaused) {
         if (lyrics?.synced == true && !lyricsState.autoScrollPaused && lyricsState.activeLineIndex >= 0) {
+            val viewportHeight = listState.layoutInfo.viewportSize.height
+            val centerOffset = if (viewportHeight > 0) - (viewportHeight / 2 - 40) else -300
             listState.animateScrollToItem(
-                index = (lyricsState.activeLineIndex - 2).coerceAtLeast(0)
+                index = lyricsState.activeLineIndex,
+                scrollOffset = centerOffset
             )
         }
     }
@@ -1034,7 +1024,7 @@ private fun LyricsHudTab(
                 else -> {
                     LazyColumn(
                         state = listState,
-                        contentPadding = PaddingValues(vertical = 48.dp),
+                        contentPadding = PaddingValues(vertical = 180.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier.fillMaxSize()
@@ -1074,7 +1064,11 @@ private fun LyricsHudTab(
                                         lineHeight = 26.sp
                                     )
                                 },
-                                color = if (isActive) colors.textPrimary else accentGlow.copy(alpha = 0.85f),
+                                color = if (isActive) {
+                                    if (colors.isDark) colors.accentCopperBright else colors.accentCrimson
+                                } else {
+                                    colors.textMuted
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .scale(lineScale)
