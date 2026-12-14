@@ -1,0 +1,6 @@
+{
+  "name": "Pflix Music",
+  "description": "Self-hosted music streaming client for PiFlix with synced lyrics, Smart Mixes, AutoMix crossfade, offline downloads, and Watch Party.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

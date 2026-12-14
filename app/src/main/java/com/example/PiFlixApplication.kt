@@ -1,0 +1,61 @@
+package com.example
+
+import android.app.Application
+import android.content.ComponentName
+import android.content.Context
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.example.data.local.PiFlixDatabase
+import com.example.data.local.SettingsDataStore
+import com.example.data.offline.OfflineDownloadManager
+import com.example.data.remote.NetworkModule
+import com.example.data.repository.PiFlixRepository
+import com.example.player.MusicPlayerController
+import com.example.player.PlaybackService
+import com.google.common.util.concurrent.MoreExecutors
+
+class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
+    val settingsDataStore = SettingsDataStore(appContext)
+    val networkModule = NetworkModule(appContext)
+    val database = PiFlixDatabase.build(appContext)
+    val offlineDownloadManager = OfflineDownloadManager(
+        context = appContext,
+        okHttpClient = networkModule.okHttpClient,
+        api = networkModule.api,
+        dao = database.offlineTrackDao(),
+        moshi = networkModule.moshi
+    )
+    val repository = PiFlixRepository(
+        api = networkModule.api,
+        networkModule = networkModule,
+        settingsDataStore = settingsDataStore,
+        offlineDao = database.offlineTrackDao(),
+        downloadManager = offlineDownloadManager,
+        moshi = networkModule.moshi
+    )
+    val playerController = MusicPlayerController(
+        context = appContext,
+        okHttpClient = networkModule.okHttpClient,
+        repository = repository,
+        settingsDataStore = settingsDataStore
+    )
+
+    fun bindMediaSessionService() {
+        val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+        val future = MediaController.Builder(appContext, token).buildAsync()
+        future.addListener({
+            runCatching { future.get() }
+        }, MoreExecutors.directExecutor())
+    }
+}
+
+class PiFlixApplication : Application() {
+    lateinit var container: AppContainer
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+    }
+}

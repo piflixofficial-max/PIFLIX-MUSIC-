@@ -1,0 +1,180 @@
+<resources>
+    <string name="app_name">Pflix Music</string>
+
+    <!-- Brand & Locked Server -->
+    <string name="brand_node_tag">SYS.AUDIO_HUB</string>
+    <string name="brand_tagline">SELF-HOSTED STUDIO AUDIO</string>
+    <string name="locked_server_label">NODE LOCKED</string>
+    <string name="locked_server_url">https://piflixofficial.dpdns.org</string>
+    <string name="skip_intro">Skip</string>
+
+    <!-- Auth -->
+    <string name="login_header">Node Authentication Required</string>
+    <string name="login_subtitle">Sign in with your approved PiFlix account</string>
+    <string name="username_label">Username</string>
+    <string name="password_label">Password</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="authenticate_btn">[ AUTHENTICATE ]</string>
+    <string name="authenticating_btn">[ VERIFYING... ]</string>
+    <string name="session_expired_msg">Session expired. Please sign in again.</string>
+    <string name="auth_error_missing">Enter both username and password.</string>
+    <string name="logout_label">[ EXIT ]</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_library">Library</string>
+    <string name="nav_playlists">Playlists</string>
+    <string name="nav_party_stats">Stats</string>
+
+    <!-- Home -->
+    <string name="home_terminal_path">./dashboard</string>
+    <string name="home_banner_status">ACCESS_GRANTED</string>
+    <string name="home_banner_title">PiFlix Studio Audio</string>
+    <string name="home_banner_sub">Lossless stream, AutoMix crossfade, synced lyrics &amp; group listening</string>
+    <string name="resume_title">SUSPENDED_PROCESS_FOUND</string>
+    <string name="resume_action">[ RESUME ]</string>
+    <string name="sync_index_btn">[ SYNC_INDEX ]</string>
+    <string name="modules_section">./modules</string>
+    <string name="module_audio_hub">Audio Hub</string>
+    <string name="module_audio_hub_sub">Music, Vibe &amp; Mixes</string>
+    <string name="module_liked_songs">Liked Songs</string>
+    <string name="module_liked_songs_sub">Favorites Collection</string>
+    <string name="module_playlists">Playlists</string>
+    <string name="module_playlists_sub">Curated &amp; Smart Mixes</string>
+    <string name="module_downloads">Downloads</string>
+    <string name="module_downloads_sub">Offline Local Cache</string>
+    <string name="module_stats">My Stats</string>
+    <string name="module_stats_sub">Listening Analytics</string>
+    <string name="module_party">Watch Party</string>
+    <string name="module_party_sub">Synced Group Audio</string>
+    <string name="smart_mixes_section">SMART PLAYLISTS</string>
+    <string name="heavy_rotation_section">POPULAR SONGS</string>
+    <string name="recently_added_section">RECENTLY ADDED SONGS</string>
+    <string name="user_playlists_section">YOUR PLAYLISTS</string>
+    <string name="see_all_btn">SEE ALL</string>
+    <string name="empty_user_playlists_home">No playlists added yet — tap to create or import one.</string>
+    <string name="quick_shuffle_all">&gt; Shuffle</string>
+    <string name="quick_mount_audio">&gt; Mount_Audio</string>
+    <string name="quick_playlists">&gt; Playlists</string>
+    <string name="toggle_theme_cd">Toggle Dark and Light Clay Theme</string>
+
+    <!-- Library -->
+    <string name="library_title">./audio_hub</string>
+    <string name="search_tracks_hint">Search songs, artists, albums...</string>
+    <string name="clear_search_cd">Clear search</string>
+    <string name="filter_all_tracks">All</string>
+    <string name="filter_liked">Liked</string>
+    <string name="filter_offline">Offline</string>
+    <string name="sort_added">Date Added</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_artist">Artist</string>
+    <string name="sort_year">Year</string>
+    <string name="sort_plays">Most Played</string>
+    <string name="empty_library_title">No tracks found</string>
+    <string name="empty_library_sub">Try another search or switch filters.</string>
+    <string name="offline_mode_banner">OFFLINE CACHE MODE — PLAYING LOCAL TRACKS</string>
+
+    <!-- Track Actions -->
+    <string name="track_options_cd">Track options</string>
+    <string name="action_play_now">Play Now</string>
+    <string name="action_play_next">Play Next</string>
+    <string name="action_add_queue">Add to Queue</string>
+    <string name="action_start_vibe">Start Vibe Queue</string>
+    <string name="action_start_automix">Generate AutoMix Set</string>
+    <string name="action_toggle_favorite_add">Add to Favorites</string>
+    <string name="action_toggle_favorite_remove">Remove from Favorites</string>
+    <string name="action_add_to_playlist">Add to Playlist</string>
+    <string name="action_download_offline">Download Offline</string>
+    <string name="action_remove_offline">Remove Offline Copy</string>
+    <string name="action_start_party">Start Watch Party</string>
+
+    <!-- Playlists -->
+    <string name="playlists_title">PLAYLISTS &amp; MIXES</string>
+    <string name="new_playlist_btn">[ + NEW ]</string>
+    <string name="import_url_btn">[ IMPORT ]</string>
+    <string name="create_playlist_title">Create Playlist</string>
+    <string name="playlist_name_hint">Playlist name</string>
+    <string name="create_btn">Create</string>
+    <string name="cancel_btn">Cancel</string>
+    <string name="import_music_title">Import Spotify / YouTube</string>
+    <string name="import_url_hint">Paste Spotify or YouTube playlist/track URL</string>
+    <string name="import_start_btn">Start Import</string>
+    <string name="play_all_btn">[ PLAY ALL ]</string>
+    <string name="shuffle_play_btn">[ SHUFFLE ]</string>
+    <string name="download_all_btn">[ OFFLINE ALL ]</string>
+    <string name="delete_playlist_btn">Delete Playlist</string>
+    <string name="remove_from_playlist">Remove from Playlist</string>
+    <string name="back_cd">Back</string>
+
+    <!-- Player & HUD -->
+    <string name="now_playing_tag">NOW_PLAYING</string>
+    <string name="expand_player_cd">Open Now Playing</string>
+    <string name="collapse_player_cd">Collapse Now Playing</string>
+    <string name="play_cd">Play</string>
+    <string name="pause_cd">Pause</string>
+    <string name="next_track_cd">Next track</string>
+    <string name="prev_track_cd">Previous track</string>
+    <string name="shuffle_cd">Toggle shuffle</string>
+    <string name="repeat_cd">Cycle repeat mode</string>
+    <string name="favorite_cd">Toggle favorite</string>
+    <string name="tab_hud_art">DECK</string>
+    <string name="tab_hud_lyrics">LYRICS</string>
+    <string name="tab_hud_queue">QUEUE</string>
+    <string name="tab_hud_audio">AUDIO</string>
+    <string name="vibe_badge">VIBE</string>
+    <string name="automix_badge">MIX</string>
+    <string name="lufs_norm_badge">LUFS</string>
+    <string name="lyrics_sync_btn">[ SYNC ]</string>
+    <string name="lyrics_refresh_btn">[ REFRESH ]</string>
+    <string name="lyrics_generating">Generating time-synced lyrics on server...</string>
+    <string name="lyrics_instrumental">Instrumental track — no lyrics detected.</string>
+    <string name="lyrics_not_found">No lyrics available for this track yet.</string>
+    <string name="queue_save_playlist">Save Queue as Playlist</string>
+    <string name="queue_clear_upcoming">Clear Upcoming</string>
+    <string name="audio_automix_title">Harmonic AutoMix Crossfade</string>
+    <string name="audio_gapless_title">Same-Album Gapless</string>
+    <string name="audio_normalize_title">LUFS Volume Normalization (-14 dB)</string>
+    <string name="audio_eq_title">3-Band Equalizer</string>
+    <string name="audio_sleep_title">Sleep Timer</string>
+
+    <!-- Party & Stats -->
+    <string name="segment_stats">LISTENING STATS</string>
+    <string name="segment_party">WATCH PARTY</string>
+    <string name="period_month">30_DAYS</string>
+    <string name="period_year">1_YEAR</string>
+    <string name="period_all">ALL_TIME</string>
+    <string name="stat_total_plays">PLAYS</string>
+    <string name="stat_unique_songs">SONGS</string>
+    <string name="stat_minutes">MINUTES</string>
+    <string name="top_songs_header">TOP TRACKS</string>
+    <string name="top_artists_header">TOP ARTISTS</string>
+    <string name="party_create_btn">[ HOST PARTY ]</string>
+    <string name="party_join_btn">[ JOIN ]</string>
+    <string name="party_leave_btn">[ LEAVE ]</string>
+    <string name="party_code_hint">Enter 6-char room code</string>
+    <string name="party_chat_hint">Message party room...</string>
+    <string name="party_send_cd">Send message</string>
+    <string name="party_empty_title">Listen Together in Sync</string>
+    <string name="party_empty_sub">Host a music room from any playing track or join with a friend\'s room code.</string>
+
+    <!-- Enhanced Navigation Chrome -->
+    <string name="menu_open_cd">Open navigation menu</string>
+    <string name="quick_menu_cd">Toggle quick actions menu</string>
+    <string name="quick_menu_title">QUICK ACTIONS</string>
+    <string name="quick_action_shuffle">Shuffle All Library</string>
+    <string name="quick_action_shuffle_sub">Instant random mix across all tracks</string>
+    <string name="quick_action_new_playlist">New Playlist</string>
+    <string name="quick_action_new_playlist_sub">Create a curated track collection</string>
+    <string name="quick_action_import">Import Spotify / YouTube</string>
+    <string name="quick_action_import_sub">Queue URL download onto server</string>
+    <string name="quick_action_search">Search Audio Hub</string>
+    <string name="quick_action_search_sub">Jump to thumb-zone track search</string>
+    <string name="quick_action_party">Listen Party</string>
+    <string name="quick_action_party_sub">Host or join a synced audio room</string>
+    <string name="shortcuts_label">SHORTCUTS</string>
+    <string name="drawer_signed_in_as">SIGNED IN</string>
+    <string name="drawer_theme_label">Clay Theme</string>
+    <string name="drawer_refresh_label">Sync Library Index</string>
+    <string name="swipe_back_hint">Swipe right anywhere to go back</string>
+</resources>
