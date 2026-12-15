@@ -22,6 +22,7 @@ import coil.ImageLoader
 import com.example.domain.model.Track
 import com.example.ui.components.CollapsingLargeEditorialTitle
 import com.example.ui.components.CollapsingTopChrome
+import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackRowItem
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.PiFlixTheme
@@ -77,6 +78,15 @@ fun DownloadsScreen(
                     trailingBadge = "${offlineTracks.size} SAVED",
                     listState = listState
                 )
+            }
+
+            if (libraryState.isOfflineFallback) {
+                item {
+                    TerminalBadge(
+                        text = "OFFLINE MODE: Server unreachable. Accessing downloaded songs.",
+                        accent = colors.accentCrimson
+                    )
+                }
             }
 
             if (offlineTracks.isEmpty()) {

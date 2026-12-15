@@ -177,18 +177,14 @@ class PiFlixRepository(
                 .filter { it.mediaType == null || it.mediaType == "audio" }
                 .map { it.toDomain(offlineById[it.id]) }
             Result.success(audioOnly)
-        } catch (t: Throwable) {
-            if (offlineById.isNotEmpty() && tab in setOf("audio", "recent", "heavy")) {
-                val filtered = offlineById.values.map { it.toDomain() }.filter { track ->
-                    query.isNullOrBlank() ||
-                        track.title.contains(query, ignoreCase = true) ||
-                        track.artist.contains(query, ignoreCase = true) ||
-                        track.album.contains(query, ignoreCase = true)
-                }
-                Result.success(filtered)
-            } else {
-                Result.failure(t)
+        } catch (_: Throwable) {
+            val filtered = offlineById.values.map { it.toDomain() }.filter { track ->
+                query.isNullOrBlank() ||
+                    track.title.contains(query, ignoreCase = true) ||
+                    track.artist.contains(query, ignoreCase = true) ||
+                    track.album.contains(query, ignoreCase = true)
             }
+            Result.success(filtered)
         }
     }
 

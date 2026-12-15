@@ -307,18 +307,19 @@ class NetworkModule(context: Context) {
 
     val imageLoader: ImageLoader = ImageLoader.Builder(context)
         .okHttpClient(okHttpClient)
+        .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
         .memoryCache {
             MemoryCache.Builder(context)
-                .maxSizePercent(0.20)
+                .maxSizePercent(0.15)
                 .build()
         }
         .diskCache {
             DiskCache.Builder()
                 .directory(context.cacheDir.resolve("poster_cache"))
-                .maxSizeBytes(120L * 1024 * 1024)
+                .maxSizeBytes(64L * 1024 * 1024)
                 .build()
         }
-        .crossfade(true)
+        .crossfade(false)
         .build()
 
     companion object {
