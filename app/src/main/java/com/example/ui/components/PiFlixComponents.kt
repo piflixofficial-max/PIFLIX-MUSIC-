@@ -70,9 +70,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -237,17 +239,18 @@ fun ClayPanel(
             )
             .clip(shape)
             .background(containerColor)
+            .drawWithContent {
+                drawContent()
+                if (accentLeftBar) {
+                    drawRect(
+                        color = accentBarColor,
+                        topLeft = Offset.Zero,
+                        size = Size(width = 4.dp.toPx(), height = size.height)
+                    )
+                }
+            }
             .border(width = 1.dp, brush = borderBrush, shape = shape)
     ) {
-        if (accentLeftBar) {
-            Box(
-                modifier = Modifier
-                    .width(3.5.dp)
-                    .matchParentSize()
-                    .align(Alignment.CenterStart)
-                    .background(accentBarColor)
-            )
-        }
         content()
     }
 }
@@ -591,7 +594,7 @@ fun TrackRowItem(
         label = "trackTitleColor"
     )
     val artistColor by animateColorAsState(
-        targetValue = if (isPlayingCurrent) colors.accentCopperBright else colors.textMuted,
+        targetValue = if (isPlayingCurrent) colors.accentCrimson else colors.textMuted,
         animationSpec = tween(220),
         label = "trackArtistColor"
     )

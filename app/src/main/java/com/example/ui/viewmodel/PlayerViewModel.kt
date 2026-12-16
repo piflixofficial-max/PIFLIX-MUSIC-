@@ -89,6 +89,17 @@ class PlayerViewModel(
         }
     }
 
+    private fun findActiveLyricIndex(lyrics: TrackLyrics?, positionMs: Long): Int {
+        if (lyrics == null || !lyrics.found || !lyrics.synced || lyrics.lines.isEmpty()) return -1
+        val posSec = positionMs / 1000.0
+        var active = -1
+        for (i in lyrics.lines.indices) {
+            val t = lyrics.lines[i].timeSec ?: continue
+            if (t <= posSec + 0.15) active = i else break
+        }
+        return active
+    }
+
     private fun observeActiveLyricLine() {
         viewModelScope.launch {
             playerController.state
@@ -96,12 +107,7 @@ class PlayerViewModel(
                 .collect { posMs ->
                     val lyrics = _lyricsState.value.lyrics ?: return@collect
                     if (!lyrics.found || !lyrics.synced || lyrics.lines.isEmpty()) return@collect
-                    val posSec = posMs / 1000.0
-                    var active = -1
-                    for (i in lyrics.lines.indices) {
-                        val t = lyrics.lines[i].timeSec ?: continue
-                        if (t <= posSec + 0.15) active = i else break
-                    }
+                    val active = findActiveLyricIndex(lyrics, posMs)
                     if (active != _lyricsState.value.activeLineIndex) {
                         _lyricsState.update { it.copy(activeLineIndex = active) }
                     }
@@ -116,7 +122,10 @@ class PlayerViewModel(
                 it.copy(isLoading = true, autoScrollPaused = false, activeLineIndex = -1)
             }
             val result = repository.getLyrics(trackId, refresh = refresh)
-            _lyricsState.update { it.copy(isLoading = false, lyrics = result) }
+            val initialActive = findActiveLyricIndex(result, playerController.state.value.positionMs)
+            _lyricsState.update {
+                it.copy(isLoading = false, lyrics = result, activeLineIndex = initialActive)
+            }
 
             if (result != null && result.generating && !result.found && !result.instrumental) {
                 lyricsPollJob = viewModelScope.launch {
@@ -125,7 +134,10 @@ class PlayerViewModel(
                         if (!isActive || loadedLyricsTrackId != trackId) return@launch
                         val next = repository.getLyrics(trackId, refresh = true)
                         if (next != null) {
-                            _lyricsState.update { st -> st.copy(lyrics = next) }
+                            val nextActive = findActiveLyricIndex(next, playerController.state.value.positionMs)
+                            _lyricsState.update { st ->
+                                st.copy(lyrics = next, activeLineIndex = nextActive)
+                            }
                             if (next.found || next.instrumental || !next.generating) return@launch
                         }
                     }

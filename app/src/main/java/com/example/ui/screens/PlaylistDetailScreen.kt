@@ -51,15 +51,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import com.example.R
 import com.example.domain.model.DownloadProgress
 import com.example.domain.model.Track
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollageArtwork
 import com.example.ui.components.SwipeBackAnywhereContainer
-import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackRowItem
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.PiFlixTheme
@@ -102,7 +101,6 @@ fun PlaylistDetailScreen(
                 .fillMaxSize()
                 .background(colors.canvasBg)
         ) {
-            // Collapsing top bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -130,8 +128,8 @@ fun PlaylistDetailScreen(
                     }
 
                     Text(
-                        text = state.title.uppercase(Locale.US),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        text = state.title,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -175,10 +173,10 @@ fun PlaylistDetailScreen(
                     top = 12.dp,
                     bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (state.isLoading) {
-                    item {
+                    item(key = "pl_detail_loading") {
                         Box(
                             modifier = Modifier.fillMaxWidth().padding(48.dp),
                             contentAlignment = Alignment.Center
@@ -187,130 +185,160 @@ fun PlaylistDetailScreen(
                         }
                     }
                 } else {
-                    // Header Card (Spotify Style Layout)
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            val posters = state.tracks.mapNotNull { it.artworkModel }.distinct().take(4)
-                            CollageArtwork(
-                                posters = posters,
-                                imageLoader = imageLoader,
-                                modifier = Modifier
-                                    .fillMaxWidth(0.68f)
-                                    .aspectRatio(1f)
-                                    .shadow(12.dp, RoundedCornerShape(20.dp)),
-                                cornerRadius = 20.dp
-                            )
-                            Spacer(modifier = Modifier.height(20.dp))
-                            Text(
-                                text = state.title.uppercase(Locale.US),
-                                style = MaterialTheme.typography.headlineLarge.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 26.sp
-                                ),
-                                color = colors.textPrimary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accentCrimson),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = state.title.take(1).uppercase(Locale.US),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color.White
-                                    )
-                                }
-                                Text(
-                                    text = state.subtitle,
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                                    color = colors.textMuted
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(20.dp))
-
-                            // Action Buttons Row (Play, Shuffle, Download)
-                            Row(
+                    item(key = "pl_detail_header") {
+                        AnimatedEntranceItem(index = 0) {
+                            ClayPanel(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                shape = RoundedCornerShape(24.dp),
+                                elevated = true
                             ) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { onDownloadAll(state.tracks) },
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .background(colors.cardElevated, CircleShape)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Download,
-                                            contentDescription = "Download All",
-                                            tint = colors.accentGreen,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onPlayAll(true) },
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .background(colors.cardElevated, CircleShape)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Shuffle,
-                                            contentDescription = "Shuffle",
-                                            tint = colors.textPrimary,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-
-                                Button(
-                                    onClick = { onPlayAll(false) },
-                                    enabled = state.tracks.isNotEmpty(),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.accentGreen,
-                                        contentColor = Color.White
-                                    ),
-                                    shape = CircleShape,
+                                Column(
                                     modifier = Modifier
-                                        .size(56.dp)
-                                        .testTag("playlist_play_all")
+                                        .fillMaxWidth()
+                                        .padding(18.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.PlayArrow,
-                                        contentDescription = "Play All",
-                                        modifier = Modifier.size(32.dp)
+                                    val posters = state.tracks.mapNotNull { it.artworkModel }.distinct().take(4)
+                                    CollageArtwork(
+                                        posters = posters,
+                                        imageLoader = imageLoader,
+                                        modifier = Modifier
+                                            .fillMaxWidth(0.58f)
+                                            .aspectRatio(1f)
+                                            .shadow(10.dp, RoundedCornerShape(20.dp)),
+                                        cornerRadius = 20.dp
                                     )
+                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Text(
+                                        text = state.title,
+                                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.textPrimary,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(22.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.accentCrimson),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = state.title.take(1).uppercase(Locale.US),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color.White
+                                            )
+                                        }
+                                        Text(
+                                            text = state.subtitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Button(
+                                            onClick = { onPlayAll(false) },
+                                            enabled = state.tracks.isNotEmpty(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.accentCrimson,
+                                                contentColor = Color.White
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("playlist_play_all")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.PlayArrow,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "Play All",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Button(
+                                            onClick = { onPlayAll(true) },
+                                            enabled = state.tracks.isNotEmpty(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = colors.accentCopper.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
+                                                contentColor = colors.accentCopperBright
+                                            ),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("playlist_shuffle_all")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Shuffle,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = "Shuffle",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDownloadAll(state.tracks) },
+                                            enabled = state.tracks.isNotEmpty(),
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(colors.backgroundDeep)
+                                                .testTag("playlist_download_all")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Download,
+                                                contentDescription = "Download All",
+                                                tint = colors.accentGreen,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
                     itemsIndexed(state.tracks, key = { _, t -> t.id }) { idx, track ->
-                        TrackRowItem(
-                            index = idx,
-                            track = track,
-                            isPlayingCurrent = track.id == currentTrackId,
-                            isFavorite = track.id in favoriteIds,
-                            downloadProgress = downloads[track.id],
-                            imageLoader = imageLoader,
-                            onClick = { onPlayTrack(track, state.tracks) },
-                            onMoreClick = { onMoreOptions(track) }
-                        )
+                        AnimatedEntranceItem(
+                            index = idx.coerceAtMost(6),
+                            modifier = Modifier.animateItem()
+                        ) {
+                            TrackRowItem(
+                                index = idx,
+                                track = track,
+                                isPlayingCurrent = track.id == currentTrackId,
+                                isFavorite = track.id in favoriteIds,
+                                downloadProgress = downloads[track.id],
+                                imageLoader = imageLoader,
+                                onClick = { onPlayTrack(track, state.tracks) },
+                                onMoreClick = { onMoreOptions(track) }
+                            )
+                        }
                     }
                 }
             }

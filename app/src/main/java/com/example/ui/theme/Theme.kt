@@ -36,52 +36,27 @@ data class PiFlixExtendedColors(
     val splashLogo: Color
 )
 
-val LocalPiFlixColors = staticCompositionLocalOf {
-    PiFlixExtendedColors(
-        isDark = true,
-        canvasBg = DarkBackground,
-        backgroundDeep = DarkSurfaceElevated,
-        panelSurface = DarkSurface,
-        cardSurface = DarkSurfaceCard,
-        cardElevated = DarkSurfaceElevated,
-        borderHighlight = DarkOutline,
-        borderShadow = Color(0x9E000000),
-        accentCrimson = PiFlixCopper,
-        accentCopper = PiFlixCopper,
-        accentCopperBright = PiFlixCopperHover,
-        accentPrimary = PiFlixCopper,
-        accentGreen = DarkLiveGreen,
-        wordmarkTint = PiFlixCreamLogo,
-        textPrimary = DarkInk,
-        textMuted = DarkMutedInk,
-        textDim = Color(0xFF6E6E73),
-        defaultGlow = DefaultGlowDark,
-        splashBg = DarkBackground,
-        splashLogo = PiFlixCopper
-    )
-}
-
 private val DarkExtended = PiFlixExtendedColors(
     isDark = true,
     canvasBg = DarkBackground,
-    backgroundDeep = DarkSurfaceElevated,
+    backgroundDeep = Color(0xFF1A171A),
     panelSurface = DarkSurface,
     cardSurface = DarkSurfaceCard,
     cardElevated = DarkSurfaceElevated,
     borderHighlight = DarkOutline,
-    borderShadow = Color(0x9E000000),
-    accentCrimson = PiFlixCopper,
+    borderShadow = Color(0xA6000000),
+    accentCrimson = PiFlixCrimson,
     accentCopper = PiFlixCopper,
     accentCopperBright = PiFlixCopperHover,
-    accentPrimary = PiFlixCopper,
+    accentPrimary = PiFlixCrimson,
     accentGreen = DarkLiveGreen,
     wordmarkTint = PiFlixCreamLogo,
     textPrimary = DarkInk,
     textMuted = DarkMutedInk,
-    textDim = Color(0xFF6E6E73),
+    textDim = DarkDimInk,
     defaultGlow = DefaultGlowDark,
     splashBg = DarkBackground,
-    splashLogo = PiFlixCopper
+    splashLogo = PiFlixCreamLogo
 )
 
 private val LightExtended = PiFlixExtendedColors(
@@ -92,27 +67,29 @@ private val LightExtended = PiFlixExtendedColors(
     cardSurface = LightSurfaceCard,
     cardElevated = LightSurfaceElevated,
     borderHighlight = LightOutline,
-    borderShadow = Color(0x45BAAA98),
+    borderShadow = Color(0x4DB8A795),
     accentCrimson = PiFlixCherry,
-    accentCopper = PiFlixCherry,
-    accentCopperBright = PiFlixCherryHover,
+    accentCopper = PiFlixCopperLight,
+    accentCopperBright = PiFlixCopperLightHover,
     accentPrimary = PiFlixCherry,
     accentGreen = LightLiveGreen,
     wordmarkTint = PiFlixMaroonLogo,
     textPrimary = LightInk,
     textMuted = LightMutedInk,
-    textDim = Color(0xFF9A8F90),
+    textDim = LightDimInk,
     defaultGlow = DefaultGlowLight,
     splashBg = LightBackground,
     splashLogo = PiFlixMaroonLogo
 )
 
+val LocalPiFlixColors = staticCompositionLocalOf { DarkExtended }
+
 private val PiFlixDarkScheme = darkColorScheme(
-    primary = PiFlixCopper,
-    onPrimary = PiFlixCopperInk,
+    primary = PiFlixCrimson,
+    onPrimary = Color.White,
     primaryContainer = PiFlixCopperContainer,
     onPrimaryContainer = PiFlixCopperSoft,
-    secondary = PiFlixCopperHover,
+    secondary = PiFlixCopper,
     onSecondary = PiFlixCopperInk,
     tertiary = DarkLiveGreen,
     background = DarkBackground,
@@ -122,8 +99,8 @@ private val PiFlixDarkScheme = darkColorScheme(
     surfaceVariant = DarkSurfaceElevated,
     onSurfaceVariant = DarkMutedInk,
     outline = DarkOutline,
-    error = PiFlixCopperHover,
-    onError = PiFlixCopperInk
+    error = PiFlixCrimsonBright,
+    onError = Color.White
 )
 
 private val PiFlixLightScheme = lightColorScheme(
@@ -131,7 +108,7 @@ private val PiFlixLightScheme = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = PiFlixCherrySoft,
     onPrimaryContainer = PiFlixMaroonLogo,
-    secondary = PiFlixCherryHover,
+    secondary = PiFlixCopperLight,
     onSecondary = Color.White,
     tertiary = LightLiveGreen,
     background = LightBackground,

@@ -5,11 +5,18 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,10 +45,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.AddCircle
-import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -49,7 +54,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material3.AlertDialog
@@ -74,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -117,6 +123,7 @@ import com.example.ui.viewmodel.PiFlixViewModelFactory
 import com.example.ui.viewmodel.PlayerViewModel
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlin.math.absoluteValue
 
 @Serializable
 data object MainTabsRoute
@@ -125,6 +132,11 @@ data object MainTabsRoute
 data class PlaylistDetailRoute(
     val playlistId: Int = -1,
     val smartSlug: String = ""
+)
+
+@Serializable
+data class PartyAndStatsRoute(
+    val initialTab: Int = 0
 )
 
 private data class RailTabItem(
@@ -150,19 +162,26 @@ fun PiFlixAppRoot(container: AppContainer) {
 
     PiFlixMusicTheme(darkTheme = prefs.isDarkTheme) {
         Box(modifier = Modifier.fillMaxSize()) {
-            when (val state = authState) {
-                is AuthUiState.Checking, is AuthUiState.Unauthenticated -> {
+            AnimatedContent(
+                targetState = authState is AuthUiState.Authenticated,
+                transitionSpec = {
+                    (fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 16 }) togetherWith
+                        fadeOut(tween(220))
+                },
+                label = "authShellSwitch"
+            ) { isAuthed ->
+                if (!isAuthed) {
                     LoginScreen(
-                        authState = state,
+                        authState = authState,
                         isDarkTheme = prefs.isDarkTheme,
                         onToggleTheme = { libraryVm.setDarkTheme(!prefs.isDarkTheme) },
                         onLogin = { user, pass -> authVm.login(user, pass) }
                     )
-                }
-                is AuthUiState.Authenticated -> {
+                } else {
+                    val authed = authState as? AuthUiState.Authenticated
                     AuthenticatedAppShell(
                         container = container,
-                        username = state.username,
+                        username = authed?.username ?: "Member",
                         isDarkTheme = prefs.isDarkTheme,
                         libraryVm = libraryVm,
                         playerVm = playerVm,
@@ -249,22 +268,31 @@ private fun AuthenticatedAppShell(
         playerVm.statusMessages.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
-    // Reset pill condensation when switching tabs so labels appear freshly on arrival
     LaunchedEffect(pagerState.currentPage) {
         isNavCondensed = false
     }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val isInDetailRoute = backStackEntry?.destination?.hasRoute(PlaylistDetailRoute::class) == true
+    val isInPartyStatsRoute = backStackEntry?.destination?.hasRoute(PartyAndStatsRoute::class) == true
+    val isInSecondaryRoute = isInDetailRoute || isInPartyStatsRoute
     val colors = PiFlixTheme.colors
 
     fun selectTab(pageIndex: Int) {
         menuExpanded = false
-        if (isInDetailRoute) {
+        if (isInSecondaryRoute) {
             navController.popBackStack(MainTabsRoute, inclusive = false)
         }
         scope.launch {
             pagerState.animateScrollToPage(pageIndex.coerceIn(0, 3))
+        }
+    }
+
+    fun openPartyOrStats(tabIndex: Int) {
+        menuExpanded = false
+        requestedPartyStatsTab = tabIndex
+        navController.navigate(PartyAndStatsRoute(initialTab = tabIndex)) {
+            launchSingleTop = true
         }
     }
 
@@ -367,10 +395,7 @@ private fun AuthenticatedAppShell(
                         icon = Icons.Default.DownloadDone,
                         accent = colors.accentGreen,
                         tag = "shortcut_lib_offline",
-                        onClick = {
-                            libraryVm.updateFilter(LibraryFilter.OFFLINE)
-                            selectTab(1)
-                        }
+                        onClick = { selectTab(3) }
                     )
                 )
             ),
@@ -409,7 +434,7 @@ private fun AuthenticatedAppShell(
                 index = 3,
                 label = navDownloadsLabel,
                 activeIcon = Icons.Filled.DownloadDone,
-                inactiveIcon = Icons.Filled.DownloadDone,
+                inactiveIcon = Icons.Outlined.DownloadDone,
                 tag = "nav_downloads",
                 shortcuts = emptyList()
             )
@@ -483,15 +508,11 @@ private fun AuthenticatedAppShell(
                 icon = Icons.Default.Groups,
                 accent = colors.accentCopperBright,
                 tag = "quick_menu_party",
-                onClick = {
-                    requestedPartyStatsTab = 1
-                    selectTab(3)
-                }
+                onClick = { openPartyOrStats(1) }
             )
         )
     }
 
-    // Pattern #7: Push-over side drawer wrapping the authenticated experience
     PushOverDrawerContainer(
         isOpen = drawerOpen,
         username = username,
@@ -508,19 +529,10 @@ private fun AuthenticatedAppShell(
             libraryVm.updateFilter(LibraryFilter.LIKED)
             selectTab(1)
         },
-        onSelectOffline = {
-            libraryVm.updateFilter(LibraryFilter.OFFLINE)
-            selectTab(1)
-        },
+        onSelectOffline = { selectTab(3) },
         onSelectPlaylists = { selectTab(2) },
-        onSelectStats = {
-            requestedPartyStatsTab = 0
-            selectTab(3)
-        },
-        onSelectParty = {
-            requestedPartyStatsTab = 1
-            selectTab(3)
-        },
+        onSelectStats = { openPartyOrStats(0) },
+        onSelectParty = { openPartyOrStats(1) },
         onToggleTheme = { libraryVm.setDarkTheme(!isDarkTheme) },
         onRefresh = { libraryVm.refreshHome() },
         onLogout = onLogout
@@ -533,12 +545,17 @@ private fun AuthenticatedAppShell(
             val isWide = maxWidth >= 600.dp
             val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val hasMiniPlayer = playerState.currentTrack != null
-            val bottomContentClearance = when {
+            val targetBottomClearance = when {
                 isWide && hasMiniPlayer -> 92.dp + navBarBottomInset
                 isWide -> navBarBottomInset + 16.dp
-                hasMiniPlayer -> 158.dp + navBarBottomInset
-                else -> 88.dp + navBarBottomInset
+                hasMiniPlayer -> 164.dp + navBarBottomInset
+                else -> 92.dp + navBarBottomInset
             }
+            val bottomContentClearance by animateDpAsState(
+                targetValue = targetBottomClearance,
+                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                label = "bottomClearance"
+            )
             val contentBottomPadding = PaddingValues(bottom = bottomContentClearance)
 
             Row(modifier = Modifier.fillMaxSize()) {
@@ -549,7 +566,7 @@ private fun AuthenticatedAppShell(
                     ) {
                         Spacer(Modifier.height(16.dp))
                         railItems.forEach { item ->
-                            val selected = !isInDetailRoute && pagerState.currentPage == item.pageIndex
+                            val selected = !isInSecondaryRoute && pagerState.currentPage == item.pageIndex
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { selectTab(item.pageIndex) },
@@ -581,126 +598,151 @@ private fun AuthenticatedAppShell(
                         NavHost(
                             navController = navController,
                             startDestination = MainTabsRoute,
+                            enterTransition = {
+                                slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } +
+                                    fadeIn(tween(220))
+                            },
+                            exitTransition = {
+                                slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                    fadeOut(tween(180))
+                            },
+                            popEnterTransition = {
+                                slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                    fadeIn(tween(220))
+                            },
+                            popExitTransition = {
+                                slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 } +
+                                    fadeOut(tween(180))
+                            },
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize()
                         ) {
                             composable<MainTabsRoute> {
-                                // Pattern #4: Swipe horizontally sideways between all 4 main tabs
                                 HorizontalPager(
                                     state = pagerState,
                                     modifier = Modifier.fillMaxSize()
                                 ) { page ->
-                                    when (page) {
-                                        0 -> HomeScreen(
-                                            homeState = homeState,
-                                            username = username,
-                                            currentTrackId = playerState.currentTrack?.id,
-                                            favoriteIds = libraryState.favoriteIds,
-                                            downloads = libraryState.downloads,
-                                            isDarkTheme = isDarkTheme,
-                                            imageLoader = container.networkModule.imageLoader,
-                                            bottomContentPadding = contentBottomPadding,
-                                            onToggleTheme = { libraryVm.setDarkTheme(!isDarkTheme) },
-                                            onRefresh = { libraryVm.refreshHome() },
-                                            onLogout = onLogout,
-                                            onOpenDrawer = { drawerOpen = true },
-                                            onScrollCondenseChange = {
-                                                if (pagerState.currentPage == 0) isNavCondensed = it
-                                            },
-                                            onResumeTrack = { res -> libraryVm.resumeSuspended(res) },
-                                            onShuffleAll = { libraryVm.shuffleEntireLibrary() },
-                                            onOpenSmartMix = { mix ->
-                                                libraryVm.openSmartMix(mix.slug)
-                                                navController.navigate(PlaylistDetailRoute(smartSlug = mix.slug))
-                                            },
-                                            onOpenUserPlaylist = { pl ->
-                                                libraryVm.openUserPlaylist(pl.id)
-                                                navController.navigate(PlaylistDetailRoute(playlistId = pl.id))
-                                            },
-                                            onPlayTrackInList = { tr, list -> libraryVm.playTrackInList(tr, list) },
-                                            onMoreTrackOptions = { tr ->
-                                                sheetFromPlaylistId = null
-                                                sheetTrack = tr
-                                            },
-                                            onOpenAudioHub = {
-                                                libraryVm.updateFilter(LibraryFilter.ALL)
-                                                selectTab(1)
-                                            },
-                                            onOpenLikedSongs = {
-                                                libraryVm.updateFilter(LibraryFilter.LIKED)
-                                                selectTab(1)
-                                            },
-                                            onOpenPlaylists = { selectTab(2) },
-                                            onOpenOfflineDownloads = {
-                                                libraryVm.updateFilter(LibraryFilter.OFFLINE)
-                                                selectTab(1)
-                                            },
-                                            onOpenStats = {
-                                                requestedPartyStatsTab = 0
-                                                selectTab(3)
-                                            },
-                                            onOpenWatchParty = {
-                                                requestedPartyStatsTab = 1
-                                                selectTab(3)
-                                            }
-                                        )
+                                    val pageOffset = (
+                                        (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                        ).absoluteValue.coerceIn(0f, 1f)
+                                    val pageScale = 1f - (pageOffset * 0.035f)
+                                    val pageAlpha = 1f - (pageOffset * 0.18f)
 
-                                        1 -> LibraryScreen(
-                                            state = libraryState,
-                                            currentTrackId = playerState.currentTrack?.id,
-                                            imageLoader = container.networkModule.imageLoader,
-                                            bottomContentPadding = contentBottomPadding,
-                                            focusSearchNonce = focusSearchNonce,
-                                            onOpenDrawer = { drawerOpen = true },
-                                            onScrollCondenseChange = {
-                                                if (pagerState.currentPage == 1) isNavCondensed = it
-                                            },
-                                            onSearchChange = { libraryVm.updateSearchQuery(it) },
-                                            onSortChange = { libraryVm.updateSort(it) },
-                                            onFilterChange = { libraryVm.updateFilter(it) },
-                                            onPlayTrack = { tr ->
-                                                libraryVm.playTrackInList(tr, libraryState.tracks, fromAudioHub = true)
-                                            },
-                                            onMoreOptions = { tr ->
-                                                sheetFromPlaylistId = null
-                                                sheetTrack = tr
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                scaleX = pageScale
+                                                scaleY = pageScale
+                                                alpha = pageAlpha
                                             }
-                                        )
+                                    ) {
+                                        when (page) {
+                                            0 -> HomeScreen(
+                                                homeState = homeState,
+                                                username = username,
+                                                currentTrackId = playerState.currentTrack?.id,
+                                                favoriteIds = libraryState.favoriteIds,
+                                                downloads = libraryState.downloads,
+                                                isDarkTheme = isDarkTheme,
+                                                imageLoader = container.networkModule.imageLoader,
+                                                bottomContentPadding = contentBottomPadding,
+                                                onToggleTheme = { libraryVm.setDarkTheme(!isDarkTheme) },
+                                                onRefresh = { libraryVm.refreshHome() },
+                                                onLogout = onLogout,
+                                                onOpenDrawer = { drawerOpen = true },
+                                                onScrollCondenseChange = {
+                                                    if (pagerState.currentPage == 0) isNavCondensed = it
+                                                },
+                                                onResumeTrack = { res -> libraryVm.resumeSuspended(res) },
+                                                onShuffleAll = { libraryVm.shuffleEntireLibrary() },
+                                                onOpenSmartMix = { mix ->
+                                                    libraryVm.openSmartMix(mix.slug)
+                                                    navController.navigate(PlaylistDetailRoute(smartSlug = mix.slug))
+                                                },
+                                                onOpenUserPlaylist = { pl ->
+                                                    libraryVm.openUserPlaylist(pl.id)
+                                                    navController.navigate(PlaylistDetailRoute(playlistId = pl.id))
+                                                },
+                                                onPlayTrackInList = { tr, list -> libraryVm.playTrackInList(tr, list) },
+                                                onMoreTrackOptions = { tr ->
+                                                    sheetFromPlaylistId = null
+                                                    sheetTrack = tr
+                                                },
+                                                onOpenAudioHub = {
+                                                    libraryVm.updateFilter(LibraryFilter.ALL)
+                                                    selectTab(1)
+                                                },
+                                                onOpenLikedSongs = {
+                                                    libraryVm.updateFilter(LibraryFilter.LIKED)
+                                                    selectTab(1)
+                                                },
+                                                onOpenPlaylists = { selectTab(2) },
+                                                onOpenOfflineDownloads = { selectTab(3) },
+                                                onOpenStats = { openPartyOrStats(0) },
+                                                onOpenWatchParty = { openPartyOrStats(1) }
+                                            )
 
-                                        2 -> PlaylistsScreen(
-                                            state = playlistsState,
-                                            imageLoader = container.networkModule.imageLoader,
-                                            bottomContentPadding = contentBottomPadding,
-                                            openCreateNonce = openCreatePlaylistNonce,
-                                            openImportNonce = openImportUrlNonce,
-                                            onOpenDrawer = { drawerOpen = true },
-                                            onScrollCondenseChange = {
-                                                if (pagerState.currentPage == 2) isNavCondensed = it
-                                            },
-                                            onCreatePlaylist = { libraryVm.createPlaylist(it) },
-                                            onImportUrl = { libraryVm.importPlaylistUrl(it) },
-                                            onOpenSmartMix = { mix ->
-                                                libraryVm.openSmartMix(mix.slug)
-                                                navController.navigate(PlaylistDetailRoute(smartSlug = mix.slug))
-                                            },
-                                            onOpenUserPlaylist = { pl ->
-                                                libraryVm.openUserPlaylist(pl.id)
-                                                navController.navigate(PlaylistDetailRoute(playlistId = pl.id))
-                                            }
-                                        )
+                                            1 -> LibraryScreen(
+                                                state = libraryState,
+                                                currentTrackId = playerState.currentTrack?.id,
+                                                imageLoader = container.networkModule.imageLoader,
+                                                bottomContentPadding = contentBottomPadding,
+                                                focusSearchNonce = focusSearchNonce,
+                                                onOpenDrawer = { drawerOpen = true },
+                                                onScrollCondenseChange = {
+                                                    if (pagerState.currentPage == 1) isNavCondensed = it
+                                                },
+                                                onSearchChange = { libraryVm.updateSearchQuery(it) },
+                                                onSortChange = { libraryVm.updateSort(it) },
+                                                onFilterChange = { libraryVm.updateFilter(it) },
+                                                onPlayTrack = { tr ->
+                                                    libraryVm.playTrackInList(tr, libraryState.tracks, fromAudioHub = true)
+                                                },
+                                                onMoreOptions = { tr ->
+                                                    sheetFromPlaylistId = null
+                                                    sheetTrack = tr
+                                                }
+                                            )
 
-                                        3 -> DownloadsScreen(
-                                            libraryState = libraryState,
-                                            currentTrackId = playerState.currentTrack?.id,
-                                            imageLoader = container.networkModule.imageLoader,
-                                            bottomContentPadding = contentBottomPadding,
-                                            onOpenDrawer = { drawerOpen = true },
-                                            onScrollCondenseChange = { isNavCondensed = it },
-                                            onPlayTrack = { tr: Track, list: List<Track> -> libraryVm.playTrackInList(tr, list) },
-                                            onMoreOptions = { tr ->
-                                                sheetTrack = tr
-                                                sheetFromPlaylistId = null
-                                            }
-                                        )
+                                            2 -> PlaylistsScreen(
+                                                state = playlistsState,
+                                                imageLoader = container.networkModule.imageLoader,
+                                                bottomContentPadding = contentBottomPadding,
+                                                openCreateNonce = openCreatePlaylistNonce,
+                                                openImportNonce = openImportUrlNonce,
+                                                onOpenDrawer = { drawerOpen = true },
+                                                onScrollCondenseChange = {
+                                                    if (pagerState.currentPage == 2) isNavCondensed = it
+                                                },
+                                                onCreatePlaylist = { libraryVm.createPlaylist(it) },
+                                                onImportUrl = { libraryVm.importPlaylistUrl(it) },
+                                                onOpenSmartMix = { mix ->
+                                                    libraryVm.openSmartMix(mix.slug)
+                                                    navController.navigate(PlaylistDetailRoute(smartSlug = mix.slug))
+                                                },
+                                                onOpenUserPlaylist = { pl ->
+                                                    libraryVm.openUserPlaylist(pl.id)
+                                                    navController.navigate(PlaylistDetailRoute(playlistId = pl.id))
+                                                }
+                                            )
+
+                                            3 -> DownloadsScreen(
+                                                libraryState = libraryState,
+                                                currentTrackId = playerState.currentTrack?.id,
+                                                imageLoader = container.networkModule.imageLoader,
+                                                bottomContentPadding = contentBottomPadding,
+                                                onOpenDrawer = { drawerOpen = true },
+                                                onScrollCondenseChange = {
+                                                    if (pagerState.currentPage == 3) isNavCondensed = it
+                                                },
+                                                onPlayAll = { tracks, shuffle -> libraryVm.playAll(tracks, shuffle) },
+                                                onPlayTrack = { tr: Track, list: List<Track> -> libraryVm.playTrackInList(tr, list) },
+                                                onMoreOptions = { tr ->
+                                                    sheetTrack = tr
+                                                    sheetFromPlaylistId = null
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -735,14 +777,38 @@ private fun AuthenticatedAppShell(
                                     }
                                 )
                             }
+
+                            composable<PartyAndStatsRoute> { entry ->
+                                val args = entry.toRoute<PartyAndStatsRoute>()
+                                PartyAndStatsScreen(
+                                    statsState = statsState,
+                                    partyState = partyState,
+                                    currentTrack = playerState.currentTrack,
+                                    imageLoader = container.networkModule.imageLoader,
+                                    bottomContentPadding = contentBottomPadding,
+                                    requestedTab = requestedPartyStatsTab ?: args.initialTab,
+                                    onConsumeRequestedTab = { requestedPartyStatsTab = null },
+                                    onBack = { navController.popBackStack() },
+                                    onOpenDrawer = { drawerOpen = true },
+                                    onScrollCondenseChange = { isNavCondensed = it },
+                                    onSelectStatsPeriod = { partyStatsVm.loadStats(it) },
+                                    onJoinCodeChange = { partyStatsVm.updateJoinCode(it) },
+                                    onJoinParty = { partyStatsVm.joinParty() },
+                                    onHostFromCurrentTrack = { tr ->
+                                        partyStatsVm.startPartyFromTrack(tr, playerState.positionMs / 1000.0)
+                                    },
+                                    onLeaveParty = { partyStatsVm.leaveParty() },
+                                    onChatInputChange = { partyStatsVm.updateChatInput(it) },
+                                    onSendChat = { partyStatsVm.sendChat() }
+                                )
+                            }
                         }
                     }
 
-                    // Dim backdrop behind expanded bottom menu (#3 Grows into a menu)
                     androidx.compose.animation.AnimatedVisibility(
                         visible = menuExpanded,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(140)),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         Box(
@@ -757,7 +823,6 @@ private fun AuthenticatedAppShell(
                         )
                     }
 
-                    // Bottom floating dock: Snackbar + MiniPlayerBar + FloatingPillNavigationBar
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -769,7 +834,11 @@ private fun AuthenticatedAppShell(
                             hostState = snackbarHostState,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
-                        if (playerState.currentTrack != null && !menuExpanded) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = playerState.currentTrack != null && !menuExpanded,
+                            enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 2 },
+                            exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 2 }
+                        ) {
                             MiniPlayerBar(
                                 playerState = playerState,
                                 imageLoader = container.networkModule.imageLoader,
@@ -806,11 +875,10 @@ private fun AuthenticatedAppShell(
                 }
             }
 
-            // Full-Screen Now Playing Overlay (also supports Swipe Back Anywhere via NowPlayingOverlay)
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = nowPlayingExpanded && playerState.currentTrack != null,
-                enter = slideInVertically(initialOffsetY = { it }),
-                exit = slideOutVertically(targetOffsetY = { it })
+                enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(240)),
+                exit = slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180))
             ) {
                 NowPlayingOverlay(
                     playerState = playerState,
@@ -833,8 +901,7 @@ private fun AuthenticatedAppShell(
                     onStartParty = { tr ->
                         partyStatsVm.startPartyFromTrack(tr, playerState.positionMs / 1000.0)
                         nowPlayingExpanded = false
-                        requestedPartyStatsTab = 1
-                        selectTab(3)
+                        openPartyOrStats(1)
                     },
                     onRefreshLyrics = { playerVm.refreshCurrentLyrics() },
                     onAutoScrollPausedChange = { playerVm.setAutoScrollPaused(it) },
@@ -874,8 +941,7 @@ private fun AuthenticatedAppShell(
             },
             onStartWatchParty = {
                 partyStatsVm.startPartyFromTrack(tr, 0.0)
-                requestedPartyStatsTab = 1
-                selectTab(3)
+                openPartyOrStats(1)
             },
             onRemoveFromPlaylist = sheetFromPlaylistId?.let { pid ->
                 { libraryVm.removeTrackFromPlaylist(pid, tr.id) }

@@ -196,7 +196,7 @@ fun LibraryScreen(
                                     colors = FilterChipDefaults.filterChipColors(
                                         containerColor = colors.cardSurface,
                                         labelColor = colors.textMuted,
-                                        selectedContainerColor = colors.accentGreen,
+                                        selectedContainerColor = colors.accentCrimson,
                                         selectedLabelColor = Color.White
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
