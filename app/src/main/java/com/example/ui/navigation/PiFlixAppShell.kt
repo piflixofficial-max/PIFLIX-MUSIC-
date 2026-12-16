@@ -624,18 +624,21 @@ private fun AuthenticatedAppShell(
                                     val pageOffset = (
                                         (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
                                         ).absoluteValue.coerceIn(0f, 1f)
-                                    val pageScale = 1f - (pageOffset * 0.035f)
-                                    val pageAlpha = 1f - (pageOffset * 0.18f)
+                                     val pageModifier = if (pageOffset > 0.002f) {
+                                         val pageScale = 1f - (pageOffset * 0.03f)
+                                         val pageAlpha = 1f - (pageOffset * 0.16f)
+                                         Modifier
+                                             .fillMaxSize()
+                                             .graphicsLayer {
+                                                 scaleX = pageScale
+                                                 scaleY = pageScale
+                                                 alpha = pageAlpha
+                                             }
+                                     } else {
+                                         Modifier.fillMaxSize()
+                                     }
 
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .graphicsLayer {
-                                                scaleX = pageScale
-                                                scaleY = pageScale
-                                                alpha = pageAlpha
-                                            }
-                                    ) {
+                                    Box(modifier = pageModifier) {
                                         when (page) {
                                             0 -> HomeScreen(
                                                 homeState = homeState,
@@ -795,7 +798,7 @@ private fun AuthenticatedAppShell(
                                     onJoinCodeChange = { partyStatsVm.updateJoinCode(it) },
                                     onJoinParty = { partyStatsVm.joinParty() },
                                     onHostFromCurrentTrack = { tr ->
-                                        partyStatsVm.startPartyFromTrack(tr, playerState.positionMs / 1000.0)
+                                        partyStatsVm.startPartyFromTrack(tr, playerVm.playbackProgress.value.positionMs / 1000.0)
                                     },
                                     onLeaveParty = { partyStatsVm.leaveParty() },
                                     onChatInputChange = { partyStatsVm.updateChatInput(it) },
@@ -836,11 +839,12 @@ private fun AuthenticatedAppShell(
                         )
                         androidx.compose.animation.AnimatedVisibility(
                             visible = playerState.currentTrack != null && !menuExpanded,
-                            enter = fadeIn(tween(220)) + slideInVertically(tween(260)) { it / 2 },
-                            exit = fadeOut(tween(160)) + slideOutVertically(tween(200)) { it / 2 }
+                            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
+                            exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 }
                         ) {
                             MiniPlayerBar(
                                 playerState = playerState,
+                                progressFlow = playerVm.playbackProgress,
                                 imageLoader = container.networkModule.imageLoader,
                                 onExpand = { nowPlayingExpanded = true },
                                 onTogglePlayPause = { playerVm.togglePlayPause() },
@@ -877,11 +881,12 @@ private fun AuthenticatedAppShell(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = nowPlayingExpanded && playerState.currentTrack != null,
-                enter = slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(240)),
-                exit = slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(180))
+                enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it },
+                exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it }
             ) {
                 NowPlayingOverlay(
                     playerState = playerState,
+                    progressFlow = playerVm.playbackProgress,
                     lyricsState = lyricsState,
                     glowColors = glowColors,
                     imageLoader = container.networkModule.imageLoader,
@@ -899,7 +904,7 @@ private fun AuthenticatedAppShell(
                         if (tr.isOfflineCached) libraryVm.removeOffline(tr.id) else libraryVm.downloadOffline(tr)
                     },
                     onStartParty = { tr ->
-                        partyStatsVm.startPartyFromTrack(tr, playerState.positionMs / 1000.0)
+                        partyStatsVm.startPartyFromTrack(tr, playerVm.playbackProgress.value.positionMs / 1000.0)
                         nowPlayingExpanded = false
                         openPartyOrStats(1)
                     },

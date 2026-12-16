@@ -117,25 +117,19 @@ fun AnimatedEntranceItem(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    var visible by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        if (index > 0) delay((index.coerceAtMost(7) * 32L))
-        visible = true
+        if (index > 0) delay((index.coerceAtMost(3) * 18L))
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+        )
     }
-    val alpha by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (visible) 1f else 0f,
-        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
-        label = "entranceAlpha"
-    )
-    val offsetY by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (visible) 0f else 18f,
-        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-        label = "entranceOffsetY"
-    )
     Box(
         modifier = modifier.graphicsLayer {
-            this.alpha = alpha
-            this.translationY = offsetY
+            val p = progress.value
+            alpha = p
+            translationY = (1f - p) * 14f
         }
     ) {
         content()
@@ -218,25 +212,27 @@ fun ClayPanel(
 ) {
     val colors = PiFlixTheme.colors
     val containerColor = if (elevated) colors.cardElevated else colors.cardSurface
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            colors.borderHighlight,
-            colors.borderHighlight.copy(alpha = 0.18f),
-            colors.borderShadow
-        )
-    )
-    Box(
-        modifier = modifier
-            .shadow(
-                elevation = if (elevated) {
-                    if (colors.isDark) 14.dp else 11.dp
-                } else {
-                    if (colors.isDark) 9.dp else 7.dp
-                },
-                shape = shape,
-                ambientColor = colors.borderShadow,
-                spotColor = colors.borderShadow
+    val borderBrush = remember(colors.borderHighlight, colors.borderShadow) {
+        Brush.linearGradient(
+            colors = listOf(
+                colors.borderHighlight,
+                colors.borderHighlight.copy(alpha = 0.18f),
+                colors.borderShadow
             )
+        )
+    }
+    val baseModifier = if (elevated) {
+        modifier.shadow(
+            elevation = if (colors.isDark) 7.dp else 5.dp,
+            shape = shape,
+            ambientColor = colors.borderShadow,
+            spotColor = colors.borderShadow
+        )
+    } else {
+        modifier
+    }
+    Box(
+        modifier = baseModifier
             .clip(shape)
             .background(containerColor)
             .drawWithContent {
@@ -581,37 +577,14 @@ fun TrackRowItem(
     modifier: Modifier = Modifier
 ) {
     val colors = PiFlixTheme.colors
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (isPressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
-        label = "trackRowScale"
-    )
-    val titleColor by animateColorAsState(
-        targetValue = colors.textPrimary,
-        animationSpec = tween(220),
-        label = "trackTitleColor"
-    )
-    val artistColor by animateColorAsState(
-        targetValue = if (isPlayingCurrent) colors.accentCrimson else colors.textMuted,
-        animationSpec = tween(220),
-        label = "trackArtistColor"
-    )
+    val titleColor = colors.textPrimary
+    val artistColor = if (isPlayingCurrent) colors.accentCrimson else colors.textMuted
 
     ClayPanel(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
-            }
             .testTag("track_row_${track.id}")
-            .clickable(
-                interactionSource = interactionSource,
-                indication = androidx.compose.material3.ripple(),
-                onClick = onClick
-            ),
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         elevated = isPlayingCurrent,
         accentLeftBar = isPlayingCurrent,

@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.OfflineTrackEntity
@@ -40,6 +41,7 @@ enum class LibrarySort(val apiValue: String, val label: String) {
     PLAYS("plays", "Most Played")
 }
 
+@Immutable
 data class HomeUiState(
     val isLoading: Boolean = true,
     val resumeTrack: ResumeResponse? = null,
@@ -51,6 +53,7 @@ data class HomeUiState(
     val errorMessage: String? = null
 )
 
+@Immutable
 data class LibraryUiState(
     val isLoading: Boolean = true,
     val searchQuery: String = "",
@@ -64,6 +67,7 @@ data class LibraryUiState(
     val errorMessage: String? = null
 )
 
+@Immutable
 data class PlaylistsUiState(
     val isLoading: Boolean = true,
     val smartMixes: List<SmartMix> = emptyList(),
@@ -72,6 +76,7 @@ data class PlaylistsUiState(
     val errorMessage: String? = null
 )
 
+@Immutable
 data class PlaylistDetailUiState(
     val isLoading: Boolean = true,
     val title: String = "",

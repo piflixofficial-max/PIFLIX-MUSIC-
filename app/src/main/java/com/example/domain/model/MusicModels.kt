@@ -1,10 +1,12 @@
 package com.example.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.example.data.local.OfflineTrackEntity
 import com.example.data.remote.LyricsResponse
 import com.example.data.remote.PiFlixConfig
 import com.example.data.remote.TrackDto
 
+@Immutable
 data class Track(
     val id: Int,
     val title: String,
@@ -30,11 +32,13 @@ data class Track(
     val playbackUri: String get() = localAudioPath?.let { "file://$it" } ?: PiFlixConfig.streamUrl(id)
 }
 
+@Immutable
 data class LyricLine(
     val timeSec: Double?,
     val text: String
 )
 
+@Immutable
 data class TrackLyrics(
     val trackId: Int,
     val found: Boolean,
@@ -46,6 +50,7 @@ data class TrackLyrics(
     val error: Boolean
 )
 
+@Immutable
 data class SmartMix(
     val slug: String,
     val name: String,
@@ -54,6 +59,7 @@ data class SmartMix(
     val posterUrls: List<String>
 )
 
+@Immutable
 data class UserPlaylist(
     val id: Int,
     val name: String,
@@ -61,6 +67,7 @@ data class UserPlaylist(
     val posterUrls: List<String>
 )
 
+@Immutable
 data class DownloadProgress(
     val trackId: Int,
     val progress: Float,

@@ -183,7 +183,7 @@ class PartyAndStatsViewModel(
                             code = code,
                             trackId = currTrack.id,
                             playing = true,
-                            positionSec = pState.positionMs / 1000.0
+                            positionSec = playerController.progressState.value.positionMs / 1000.0
                         ).onSuccess { snap ->
                             _partyState.update { it.copy(activeParty = snap) }
                         }

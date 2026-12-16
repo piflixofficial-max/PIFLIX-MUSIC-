@@ -185,87 +185,86 @@ fun CollapsingTopChrome(
             }
         }
     }
-    val smoothFraction by animateFloatAsState(
-        targetValue = collapseFraction,
-        animationSpec = tween(140, easing = FastOutSlowInEasing),
-        label = "collapseHeader"
-    )
 
-    val bgAlpha = smoothFraction * 0.96f
-    val borderColor = colors.borderHighlight.copy(alpha = smoothFraction * 0.75f)
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .background(colors.panelSurface.copy(alpha = bgAlpha))
-    ) {
-        Row(
+    Box(modifier = modifier.fillMaxWidth()) {
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (onBack != null) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .defaultMinSize(48.dp, 48.dp)
-                        .testTag("top_back_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.back_cd),
-                        tint = colors.textPrimary
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = onOpenDrawer,
-                    modifier = Modifier
-                        .defaultMinSize(48.dp, 48.dp)
-                        .testTag("drawer_menu_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Menu,
-                        contentDescription = stringResource(R.string.menu_open_cd),
-                        tint = colors.textPrimary
-                    )
-                }
-            }
-
+                .matchParentSize()
+                .graphicsLayer { alpha = collapseFraction * 0.96f }
+                .background(colors.panelSurface)
+        )
+        Column(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 4.dp)
-                    .graphicsLayer {
-                        alpha = smoothFraction
-                        translationY = (1f - smoothFraction) * 10f
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = compactTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (!badgeText.isNullOrBlank()) {
-                    TerminalBadge(text = badgeText, accent = colors.accentCrimson)
+                if (onBack != null) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .defaultMinSize(48.dp, 48.dp)
+                            .testTag("top_back_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.back_cd),
+                            tint = colors.textPrimary
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onOpenDrawer,
+                        modifier = Modifier
+                            .defaultMinSize(48.dp, 48.dp)
+                            .testTag("drawer_menu_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Menu,
+                            contentDescription = stringResource(R.string.menu_open_cd),
+                            tint = colors.textPrimary
+                        )
+                    }
                 }
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                content = trailingActions
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp)
+                        .graphicsLayer {
+                            val f = collapseFraction
+                            alpha = f
+                            translationY = (1f - f) * 10f
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = compactTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (!badgeText.isNullOrBlank()) {
+                        TerminalBadge(text = badgeText, accent = colors.accentCrimson)
+                    }
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    content = trailingActions
+                )
+            }
+            HorizontalDivider(
+                color = colors.borderHighlight,
+                thickness = 1.dp,
+                modifier = Modifier.graphicsLayer { alpha = collapseFraction * 0.75f }
             )
-        }
-        if (smoothFraction > 0.05f) {
-            HorizontalDivider(color = borderColor, thickness = 1.dp)
         }
     }
 }
@@ -295,43 +294,41 @@ fun CollapsingLargeEditorialTitle(
     val scale = 1f - (collapseFraction * 0.06f)
     val alpha = 1f - (collapseFraction * 0.70f)
 
-    AnimatedEntranceItem(index = 0) {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    this.alpha = alpha
-                }
-        ) {
-            if (!eyebrow.isNullOrBlank()) {
-                Text(
-                    text = eyebrow,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.accentCopperBright
-                )
-                Spacer(Modifier.height(3.dp))
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                this.alpha = alpha
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.displaySmall.copy(
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = colors.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (!trailingBadge.isNullOrBlank()) {
-                    Spacer(Modifier.width(10.dp))
-                    TerminalBadge(text = trailingBadge, accent = badgeAccent)
-                }
+    ) {
+        if (!eyebrow.isNullOrBlank()) {
+            Text(
+                text = eyebrow,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.accentCopperBright
+            )
+            Spacer(Modifier.height(3.dp))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (!trailingBadge.isNullOrBlank()) {
+                Spacer(Modifier.width(10.dp))
+                TerminalBadge(text = trailingBadge, accent = badgeAccent)
             }
         }
     }
@@ -482,7 +479,7 @@ fun FloatingPillNavigationBar(
                 .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .shadow(
-                    elevation = if (colors.isDark) 18.dp else 14.dp,
+                    elevation = if (colors.isDark) 8.dp else 6.dp,
                     shape = RoundedCornerShape(30.dp),
                     ambientColor = colors.borderShadow,
                     spotColor = colors.borderShadow
@@ -827,166 +824,167 @@ fun PushOverDrawerContainer(
     val drawerWidth = 276.dp
     val shiftX by animateDpAsState(
         targetValue = if (isOpen) drawerWidth else 0.dp,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
         label = "drawerShiftX"
     )
     val contentScale by animateFloatAsState(
         targetValue = if (isOpen) 0.88f else 1f,
-        animationSpec = spring(dampingRatio = 0.82f, stiffness = 360f),
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
         label = "drawerScale"
     )
-    val cornerRadius by animateDpAsState(
-        targetValue = if (isOpen) 28.dp else 0.dp,
-        animationSpec = tween(220),
-        label = "drawerCorner"
-    )
+    val drawerActive = isOpen || shiftX > 0.5.dp
+    val cornerRadius = if (drawerActive) 28.dp else 0.dp
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.backgroundDeep)
+            .background(if (drawerActive) colors.backgroundDeep else colors.canvasBg)
     ) {
-        // Side Drawer Panel
-        Column(
-            modifier = Modifier
-                .width(drawerWidth)
-                .fillMaxHeight()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 18.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                PiFlixWordmark(height = 30.dp)
-                Spacer(Modifier.height(16.dp))
-                ClayPanel(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    accentLeftBar = true,
-                    accentBarColor = colors.accentGreen
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+        if (drawerActive) {
+            // Side Drawer Panel (only composed when open or animating)
+            Column(
+                modifier = Modifier
+                    .width(drawerWidth)
+                    .fillMaxHeight()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 18.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    PiFlixWordmark(height = 30.dp)
+                    Spacer(Modifier.height(16.dp))
+                    ClayPanel(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        accentLeftBar = true,
+                        accentBarColor = colors.accentGreen
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(colors.accentCrimson.copy(alpha = 0.20f))
-                                .border(1.dp, colors.accentCrimson, CircleShape),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = username.take(1).uppercase(Locale.US).ifBlank { "P" },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.accentCrimson
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentCrimson.copy(alpha = 0.20f))
+                                    .border(1.dp, colors.accentCrimson, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = username.take(1).uppercase(Locale.US).ifBlank { "P" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.accentCrimson
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = username.ifBlank { "Member" },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = stringResource(R.string.drawer_signed_in_as),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accentGreen
+                                )
+                            }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = username.ifBlank { "Member" },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stringResource(R.string.drawer_signed_in_as),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.accentGreen
-                            )
-                        }
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    DrawerRowItem(Icons.Default.Home, stringResource(R.string.nav_home), "drawer_home") {
+                        onSelectHome(); onClose()
+                    }
+                    DrawerRowItem(Icons.Default.LibraryMusic, stringResource(R.string.module_audio_hub), "drawer_library") {
+                        onSelectLibrary(); onClose()
+                    }
+                    DrawerRowItem(
+                        Icons.Default.Favorite,
+                        "${stringResource(R.string.module_liked_songs)} ($likedCount)",
+                        "drawer_liked"
+                    ) {
+                        onSelectLiked(); onClose()
+                    }
+                    DrawerRowItem(
+                        Icons.Default.DownloadDone,
+                        "${stringResource(R.string.module_downloads)} ($offlineCount)",
+                        "drawer_offline"
+                    ) {
+                        onSelectOffline(); onClose()
+                    }
+                    DrawerRowItem(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.module_playlists), "drawer_playlists") {
+                        onSelectPlaylists(); onClose()
+                    }
+                    DrawerRowItem(Icons.Default.BarChart, stringResource(R.string.module_stats), "drawer_stats") {
+                        onSelectStats(); onClose()
+                    }
+                    DrawerRowItem(Icons.Default.Groups, stringResource(R.string.module_party), "drawer_party") {
+                        onSelectParty(); onClose()
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
-
-                DrawerRowItem(Icons.Default.Home, stringResource(R.string.nav_home), "drawer_home") {
-                    onSelectHome(); onClose()
-                }
-                DrawerRowItem(Icons.Default.LibraryMusic, stringResource(R.string.module_audio_hub), "drawer_library") {
-                    onSelectLibrary(); onClose()
-                }
-                DrawerRowItem(
-                    Icons.Default.Favorite,
-                    "${stringResource(R.string.module_liked_songs)} ($likedCount)",
-                    "drawer_liked"
-                ) {
-                    onSelectLiked(); onClose()
-                }
-                DrawerRowItem(
-                    Icons.Default.DownloadDone,
-                    "${stringResource(R.string.module_downloads)} ($offlineCount)",
-                    "drawer_offline"
-                ) {
-                    onSelectOffline(); onClose()
-                }
-                DrawerRowItem(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.module_playlists), "drawer_playlists") {
-                    onSelectPlaylists(); onClose()
-                }
-                DrawerRowItem(Icons.Default.BarChart, stringResource(R.string.module_stats), "drawer_stats") {
-                    onSelectStats(); onClose()
-                }
-                DrawerRowItem(Icons.Default.Groups, stringResource(R.string.module_party), "drawer_party") {
-                    onSelectParty(); onClose()
-                }
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HorizontalDivider(color = colors.borderHighlight)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.drawer_theme_label),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textMuted
-                    )
-                    PiFlixThemeSwitch(isDark = isDarkTheme, onToggle = onToggleTheme)
-                }
-                DrawerRowItem(Icons.Default.Refresh, stringResource(R.string.drawer_refresh_label), "drawer_refresh") {
-                    onRefresh(); onClose()
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.accentCrimson.copy(alpha = 0.14f))
-                        .border(1.dp, colors.accentCrimson.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                        .testTag("drawer_logout_btn")
-                        .clickable {
-                            onClose()
-                            onLogout()
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = stringResource(R.string.logout_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.accentCrimson
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(color = colors.borderHighlight)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.drawer_theme_label),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textMuted
+                        )
+                        PiFlixThemeSwitch(isDark = isDarkTheme, onToggle = onToggleTheme)
+                    }
+                    DrawerRowItem(Icons.Default.Refresh, stringResource(R.string.drawer_refresh_label), "drawer_refresh") {
+                        onRefresh(); onClose()
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(colors.accentCrimson.copy(alpha = 0.14f))
+                            .border(1.dp, colors.accentCrimson.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .testTag("drawer_logout_btn")
+                            .clickable {
+                                onClose()
+                                onLogout()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.logout_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.accentCrimson
+                        )
+                    }
                 }
             }
         }
 
-        // Main App Screen pushed to the right
-        Box(
-            modifier = Modifier
+        // Main App Screen pushed to the right (zero clip/scale overhead while drawer is closed)
+        val contentModifier = if (drawerActive) {
+            Modifier
                 .fillMaxSize()
                 .offset(x = shiftX)
-                .scale(contentScale)
-                .shadow(
-                    elevation = if (isOpen) 26.dp else 0.dp,
-                    shape = RoundedCornerShape(cornerRadius)
-                )
+                .graphicsLayer {
+                    scaleX = contentScale
+                    scaleY = contentScale
+                }
                 .clip(RoundedCornerShape(cornerRadius))
-        ) {
+        } else {
+            Modifier.fillMaxSize()
+        }
+        Box(modifier = contentModifier) {
             content()
             if (isOpen) {
                 Box(

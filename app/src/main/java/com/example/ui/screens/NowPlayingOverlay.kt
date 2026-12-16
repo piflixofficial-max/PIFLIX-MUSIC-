@@ -111,14 +111,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.ImageLoader
 import com.example.R
 import com.example.data.local.RepeatModePref
 import com.example.domain.model.Track
 import com.example.player.ArtworkGlowColors
+import com.example.player.PlaybackProgress
 import com.example.player.PlayerUiState
 import com.example.player.SleepTimerOption
-import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.AnimatedEqualizerBars
 import com.example.ui.components.ClayInsetBox
 import com.example.ui.components.ClayPanel
@@ -131,10 +132,12 @@ import com.example.ui.viewmodel.LyricsUiState
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun MiniPlayerBar(
     playerState: PlayerUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
     imageLoader: ImageLoader,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -152,10 +155,6 @@ fun MiniPlayerBar(
     val colors = PiFlixTheme.colors
     var trayOpen by rememberSaveable { mutableStateOf(false) }
 
-    val progress = if (playerState.durationMs > 0L) {
-        (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-
     ClayPanel(
         modifier = modifier
             .fillMaxWidth()
@@ -166,13 +165,10 @@ fun MiniPlayerBar(
         elevated = true
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            LinearProgressIndicator(
-                progress = { progress },
+            MiniPlayerProgressIndicator(
+                progressFlow = progressFlow,
                 color = colors.accentCrimson,
-                trackColor = colors.backgroundDeep,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.5.dp)
+                trackColor = colors.backgroundDeep
             )
             Row(
                 modifier = Modifier
@@ -347,10 +343,31 @@ private fun TrayPillButton(
     }
 }
 
+@Composable
+private fun MiniPlayerProgressIndicator(
+    progressFlow: StateFlow<PlaybackProgress>,
+    color: Color,
+    trackColor: Color
+) {
+    val prog by progressFlow.collectAsStateWithLifecycle()
+    val fraction = if (prog.durationMs > 0L) {
+        (prog.positionMs.toFloat() / prog.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    LinearProgressIndicator(
+        progress = { fraction },
+        color = color,
+        trackColor = trackColor,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+    )
+}
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun NowPlayingOverlay(
     playerState: PlayerUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
     lyricsState: LyricsUiState,
     glowColors: ArtworkGlowColors,
     imageLoader: ImageLoader,
@@ -507,6 +524,7 @@ fun NowPlayingOverlay(
                             0 -> DeckTabContent(
                                 track = track,
                                 playerState = playerState,
+                                progressFlow = progressFlow,
                                 imageLoader = imageLoader,
                                 onSeekTo = onSeekTo,
                                 onTogglePlayPause = onTogglePlayPause,
@@ -522,6 +540,7 @@ fun NowPlayingOverlay(
                             1 -> LyricsHudTab(
                                 track = track,
                                 playerState = playerState,
+                                progressFlow = progressFlow,
                                 lyricsState = lyricsState,
                                 onTogglePlayPause = onTogglePlayPause,
                                 onSkipNext = onSkipNext,
@@ -613,6 +632,7 @@ fun NowPlayingOverlay(
 private fun DeckTabContent(
     track: Track,
     playerState: PlayerUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
     imageLoader: ImageLoader,
     onSeekTo: (Long) -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -623,13 +643,6 @@ private fun DeckTabContent(
     onJumpToNextTrack: () -> Unit
 ) {
     val colors = PiFlixTheme.colors
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubValue by remember { mutableFloatStateOf(0f) }
-
-    val durationMs = playerState.durationMs.coerceAtLeast(1L)
-    val currentSliderVal = if (scrubbing) scrubValue else {
-        (playerState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    }
 
     val artScale by animateFloatAsState(
         targetValue = if (playerState.isPlaying) 1.0f else 0.94f,
@@ -689,42 +702,10 @@ private fun DeckTabContent(
         )
 
         Spacer(modifier = Modifier.height(16.dp))
-        Slider(
-            value = currentSliderVal,
-            onValueChange = {
-                scrubbing = true
-                scrubValue = it
-            },
-            onValueChangeFinished = {
-                onSeekTo((scrubValue * durationMs).toLong())
-                scrubbing = false
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = colors.accentCrimson,
-                activeTrackColor = colors.accentCrimson,
-                inactiveTrackColor = colors.backgroundDeep
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("hud_seek_slider")
+        DeckSeekSection(
+            progressFlow = progressFlow,
+            onSeekTo = onSeekTo
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = formatDurationMs(
-                    if (scrubbing) (scrubValue * durationMs).toLong() else playerState.positionMs
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted
-            )
-            Text(
-                text = formatDurationMs(playerState.durationMs),
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textMuted
-            )
-        }
 
         Spacer(modifier = Modifier.height(12.dp))
         Row(
@@ -858,9 +839,63 @@ private fun DeckTabContent(
 }
 
 @Composable
+private fun DeckSeekSection(
+    progressFlow: StateFlow<PlaybackProgress>,
+    onSeekTo: (Long) -> Unit
+) {
+    val colors = PiFlixTheme.colors
+    val prog by progressFlow.collectAsStateWithLifecycle()
+    var scrubbing by remember { mutableStateOf(false) }
+    var scrubValue by remember { mutableFloatStateOf(0f) }
+
+    val durationMs = prog.durationMs.coerceAtLeast(1L)
+    val currentSliderVal = if (scrubbing) scrubValue else {
+        (prog.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+    }
+
+    Slider(
+        value = currentSliderVal,
+        onValueChange = {
+            scrubbing = true
+            scrubValue = it
+        },
+        onValueChangeFinished = {
+            onSeekTo((scrubValue * durationMs).toLong())
+            scrubbing = false
+        },
+        colors = SliderDefaults.colors(
+            thumbColor = colors.accentCrimson,
+            activeTrackColor = colors.accentCrimson,
+            inactiveTrackColor = colors.backgroundDeep
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("hud_seek_slider")
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = formatDurationMs(
+                if (scrubbing) (scrubValue * durationMs).toLong() else prog.positionMs
+            ),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.textMuted
+        )
+        Text(
+            text = formatDurationMs(prog.durationMs),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.textMuted
+        )
+    }
+}
+
+@Composable
 private fun LyricsHudTab(
     track: Track,
     playerState: PlayerUiState,
+    progressFlow: StateFlow<PlaybackProgress>,
     lyricsState: LyricsUiState,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -888,11 +923,6 @@ private fun LyricsHudTab(
             onAutoScrollPausedChange(true)
         }
     }
-
-
-    val progress = if (playerState.durationMs > 0L) {
-        (playerState.positionMs.toFloat() / playerState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Lyrics Header
@@ -1144,22 +1174,15 @@ private fun LyricsHudTab(
                         }
                     }
 
-                    // Smooth auto-scroll for unsynced plain lyrics
-                    LaunchedEffect(playerState.positionMs, hasDisplayableLines, lyrics?.synced, lyricsState.autoScrollPaused, viewportPx) {
-                        if (hasDisplayableLines && lyrics?.synced == false && !lyricsState.autoScrollPaused && lines.isNotEmpty() && viewportPx > 0) {
-                            val durSec = (playerState.durationMs / 1000.0).takeIf { it > 1.0 } ?: track.durationSec
-                            if (durSec > 1.0) {
-                                val t0 = track.introEnd ?: 0.0
-                                val t1 = (track.outroStart ?: (durSec * 0.90)).coerceAtLeast(t0 + 1.0)
-                                val curSec = playerState.positionMs / 1000.0
-                                val ratio = ((curSec - t0) / (t1 - t0)).coerceIn(0.0, 1.0)
-                                val targetLazyIdx = (ratio * (lines.size - 1)).roundToInt().coerceIn(0, lines.lastIndex) + 1
-                                val centerOffset = -(viewportPx * 0.42f).roundToInt()
-                                if (kotlin.math.abs(targetLazyIdx - listState.firstVisibleItemIndex) >= 2) {
-                                    listState.animateScrollToItem(targetLazyIdx, scrollOffset = centerOffset)
-                                }
-                            }
-                        }
+                    // Smooth auto-scroll for unsynced plain lyrics (isolated from lyric LazyColumn recomposition)
+                    if (hasDisplayableLines && lyrics?.synced == false && !lyricsState.autoScrollPaused && lines.isNotEmpty() && viewportPx > 0) {
+                        PlainLyricsAutoScrollEffect(
+                            progressFlow = progressFlow,
+                            track = track,
+                            linesCount = lines.size,
+                            viewportPx = viewportPx,
+                            listState = listState
+                        )
                     }
 
                     LazyColumn(
@@ -1175,25 +1198,26 @@ private fun LyricsHudTab(
                         itemsIndexed(lines, key = { idx, _ -> "lyric_$idx" }) { idx, line ->
                             val isActive = lyrics?.synced == true && idx == lyricsState.activeLineIndex
                             val isPast = lyrics?.synced == true && idx < lyricsState.activeLineIndex
-                            val lineAlpha by animateFloatAsState(
-                                targetValue = when {
-                                    !lyrics.synced -> 0.94f
-                                    isActive -> 1.0f
-                                    isPast -> 0.68f
-                                    else -> 0.60f
-                                },
-                                animationSpec = tween(220),
-                                label = "lyricAlpha"
-                            )
+                            val lineAlpha = when {
+                                lyrics?.synced != true -> 0.94f
+                                isActive -> 1.0f
+                                isPast -> 0.68f
+                                else -> 0.60f
+                            }
                             val bgColor by animateColorAsState(
                                 targetValue = if (isActive) {
                                     colors.accentCrimson.copy(alpha = if (colors.isDark) 0.16f else 0.10f)
                                 } else {
                                     Color.Transparent
                                 },
-                                animationSpec = tween(220),
+                                animationSpec = tween(180),
                                 label = "lyricBg"
                             )
+                            val baseColor = if (isActive) {
+                                if (colors.isDark) Color.White else colors.accentCrimson
+                            } else {
+                                colors.textPrimary
+                            }
                             val timeMs = line.timeSec?.times(1000.0)?.toLong()
                             val displayText = line.text.trim().ifEmpty { "♪  ♪  ♪" }
 
@@ -1222,19 +1246,13 @@ private fun LyricsHudTab(
                                         )
                                     } else {
                                         MaterialTheme.typography.titleLarge.copy(
-                                            fontWeight = if (!lyrics.synced) FontWeight.Medium else FontWeight.SemiBold,
+                                            fontWeight = if (lyrics?.synced != true) FontWeight.Medium else FontWeight.SemiBold,
                                             fontSize = 17.sp,
                                             lineHeight = 24.sp
                                         )
                                     },
-                                    color = if (isActive) {
-                                        if (colors.isDark) Color.White else colors.accentCrimson
-                                    } else {
-                                        colors.textPrimary
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .alpha(lineAlpha)
+                                    color = baseColor.copy(alpha = lineAlpha),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1276,72 +1294,122 @@ private fun LyricsHudTab(
         }
 
         // Compact bottom mini-transport bar inside Lyrics tab
-        ClayPanel(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 8.dp, bottom = 10.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = colors.accentCrimson,
-                    trackColor = colors.backgroundDeep,
-                    modifier = Modifier.fillMaxWidth().height(2.5.dp)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = formatDurationMs(playerState.positionMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = onSkipPrevious,
-                            modifier = Modifier.defaultMinSize(44.dp, 44.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipPrevious,
-                                contentDescription = stringResource(R.string.prev_track_cd),
-                                tint = colors.textPrimary
-                            )
-                        }
-                        IconButton(
-                            onClick = onTogglePlayPause,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .background(colors.accentCrimson)
-                        ) {
-                            Icon(
-                                imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = stringResource(if (playerState.isPlaying) R.string.pause_cd else R.string.play_cd),
-                                tint = Color.White
-                            )
-                        }
-                        IconButton(
-                            onClick = onSkipNext,
-                            modifier = Modifier.defaultMinSize(44.dp, 44.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.SkipNext,
-                                contentDescription = stringResource(R.string.next_track_cd),
-                                tint = colors.textPrimary
-                            )
-                        }
-                    }
-                    Text(
-                        text = formatDurationMs(playerState.durationMs),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.textMuted
-                    )
+        LyricsMiniTransportBar(
+            progressFlow = progressFlow,
+            isPlaying = playerState.isPlaying,
+            onSkipPrevious = onSkipPrevious,
+            onTogglePlayPause = onTogglePlayPause,
+            onSkipNext = onSkipNext
+        )
+    }
+}
+
+@Composable
+private fun PlainLyricsAutoScrollEffect(
+    progressFlow: StateFlow<PlaybackProgress>,
+    track: Track,
+    linesCount: Int,
+    viewportPx: Int,
+    listState: androidx.compose.foundation.lazy.LazyListState
+) {
+    val prog by progressFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(prog.positionMs, linesCount, viewportPx) {
+        if (linesCount > 0 && viewportPx > 0) {
+            val durSec = (prog.durationMs / 1000.0).takeIf { it > 1.0 } ?: track.durationSec
+            if (durSec > 1.0) {
+                val t0 = track.introEnd ?: 0.0
+                val t1 = (track.outroStart ?: (durSec * 0.90)).coerceAtLeast(t0 + 1.0)
+                val curSec = prog.positionMs / 1000.0
+                val ratio = ((curSec - t0) / (t1 - t0)).coerceIn(0.0, 1.0)
+                val targetLazyIdx = (ratio * (linesCount - 1)).roundToInt().coerceIn(0, linesCount - 1) + 1
+                val centerOffset = -(viewportPx * 0.42f).roundToInt()
+                if (kotlin.math.abs(targetLazyIdx - listState.firstVisibleItemIndex) >= 2) {
+                    listState.animateScrollToItem(targetLazyIdx, scrollOffset = centerOffset)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricsMiniTransportBar(
+    progressFlow: StateFlow<PlaybackProgress>,
+    isPlaying: Boolean,
+    onSkipPrevious: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onSkipNext: () -> Unit
+) {
+    val colors = PiFlixTheme.colors
+    val prog by progressFlow.collectAsStateWithLifecycle()
+    val progress = if (prog.durationMs > 0L) {
+        (prog.positionMs.toFloat() / prog.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+
+    ClayPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, bottom = 10.dp),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            LinearProgressIndicator(
+                progress = { progress },
+                color = colors.accentCrimson,
+                trackColor = colors.backgroundDeep,
+                modifier = Modifier.fillMaxWidth().height(2.5.dp)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = formatDurationMs(prog.positionMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textMuted
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onSkipPrevious,
+                        modifier = Modifier.defaultMinSize(44.dp, 44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipPrevious,
+                            contentDescription = stringResource(R.string.prev_track_cd),
+                            tint = colors.textPrimary
+                        )
+                    }
+                    IconButton(
+                        onClick = onTogglePlayPause,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(colors.accentCrimson)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = stringResource(if (isPlaying) R.string.pause_cd else R.string.play_cd),
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(
+                        onClick = onSkipNext,
+                        modifier = Modifier.defaultMinSize(44.dp, 44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SkipNext,
+                            contentDescription = stringResource(R.string.next_track_cd),
+                            tint = colors.textPrimary
+                        )
+                    }
+                }
+                Text(
+                    text = formatDurationMs(prog.durationMs),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textMuted
+                )
             }
         }
     }
@@ -1412,19 +1480,15 @@ private fun QueueTabContent(
             itemsIndexed(playerState.queue, key = { idx, t -> "${idx}_${t.id}" }) { idx, item ->
                 val isCurrent = idx == playerState.currentIndex
                 val isNext = idx == playerState.plannedNextIndex
-                AnimatedEntranceItem(
-                    index = idx.coerceAtMost(6),
-                    modifier = Modifier.animateItem()
+                ClayPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("queue_row_$idx")
+                        .clickable { onJumpTo(idx) },
+                    shape = RoundedCornerShape(14.dp),
+                    elevated = isCurrent,
+                    accentLeftBar = isCurrent
                 ) {
-                    ClayPanel(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("queue_row_$idx")
-                            .clickable { onJumpTo(idx) },
-                        shape = RoundedCornerShape(14.dp),
-                        elevated = isCurrent,
-                        accentLeftBar = isCurrent
-                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1494,7 +1558,6 @@ private fun QueueTabContent(
                             }
                         }
                     }
-                }
             }
         }
     }

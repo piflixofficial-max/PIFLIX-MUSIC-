@@ -254,21 +254,16 @@ fun DownloadsScreen(
                 }
             } else {
                 itemsIndexed(offlineTracks, key = { _, t -> "dl_${t.id}" }) { idx, track ->
-                    AnimatedEntranceItem(
-                        index = idx.coerceAtMost(6),
-                        modifier = Modifier.animateItem()
-                    ) {
-                        TrackRowItem(
-                            index = idx,
-                            track = track,
-                            isPlayingCurrent = track.id == currentTrackId,
-                            isFavorite = track.id in libraryState.favoriteIds,
-                            downloadProgress = libraryState.downloads[track.id],
-                            imageLoader = imageLoader,
-                            onClick = { onPlayTrack(track, offlineTracks) },
-                            onMoreClick = { onMoreOptions(track) }
-                        )
-                    }
+                    TrackRowItem(
+                        index = idx,
+                        track = track,
+                        isPlayingCurrent = track.id == currentTrackId,
+                        isFavorite = track.id in libraryState.favoriteIds,
+                        downloadProgress = libraryState.downloads[track.id],
+                        imageLoader = imageLoader,
+                        onClick = { onPlayTrack(track, offlineTracks) },
+                        onMoreClick = { onMoreOptions(track) }
+                    )
                 }
             }
         }

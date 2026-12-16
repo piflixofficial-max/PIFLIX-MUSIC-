@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import com.example.domain.model.Track
 import com.example.domain.model.TrackLyrics
 import com.example.player.ArtworkGlowColors
 import com.example.player.MusicPlayerController
+import com.example.player.PlaybackProgress
 import com.example.player.PlayerUiState
 import com.example.player.SleepTimerOption
 import com.example.ui.theme.DefaultGlowDark
@@ -28,6 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+@Immutable
 data class LyricsUiState(
     val lyrics: TrackLyrics? = null,
     val isLoading: Boolean = false,
@@ -44,6 +47,7 @@ class PlayerViewModel(
 ) : ViewModel() {
 
     val playerState: StateFlow<PlayerUiState> = playerController.state
+    val playbackProgress: StateFlow<PlaybackProgress> = playerController.progressState
 
     // Static theme colors instead of song album art color extraction
     private val _glowColors = MutableStateFlow(
@@ -102,7 +106,7 @@ class PlayerViewModel(
 
     private fun observeActiveLyricLine() {
         viewModelScope.launch {
-            playerController.state
+            playerController.progressState
                 .map { it.positionMs }
                 .collect { posMs ->
                     val lyrics = _lyricsState.value.lyrics ?: return@collect
@@ -122,7 +126,7 @@ class PlayerViewModel(
                 it.copy(isLoading = true, autoScrollPaused = false, activeLineIndex = -1)
             }
             val result = repository.getLyrics(trackId, refresh = refresh)
-            val initialActive = findActiveLyricIndex(result, playerController.state.value.positionMs)
+            val initialActive = findActiveLyricIndex(result, playerController.progressState.value.positionMs)
             _lyricsState.update {
                 it.copy(isLoading = false, lyrics = result, activeLineIndex = initialActive)
             }
@@ -134,7 +138,7 @@ class PlayerViewModel(
                         if (!isActive || loadedLyricsTrackId != trackId) return@launch
                         val next = repository.getLyrics(trackId, refresh = true)
                         if (next != null) {
-                            val nextActive = findActiveLyricIndex(next, playerController.state.value.positionMs)
+                            val nextActive = findActiveLyricIndex(next, playerController.progressState.value.positionMs)
                             _lyricsState.update { st ->
                                 st.copy(lyrics = next, activeLineIndex = nextActive)
                             }

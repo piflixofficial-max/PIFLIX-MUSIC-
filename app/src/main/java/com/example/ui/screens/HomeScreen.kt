@@ -432,21 +432,16 @@ fun HomeScreen(
                     }
                 }
                 itemsIndexed(homeState.recentTracks.take(6), key = { _, t -> "recent_${t.id}" }) { index, track ->
-                    AnimatedEntranceItem(
-                        index = index.coerceAtMost(6),
-                        modifier = Modifier.animateItem()
-                    ) {
-                        TrackRowItem(
-                            index = index,
-                            track = track,
-                            isPlayingCurrent = track.id == currentTrackId,
-                            isFavorite = track.id in favoriteIds,
-                            downloadProgress = downloads[track.id],
-                            imageLoader = imageLoader,
-                            onClick = { onPlayTrackInList(track, homeState.recentTracks) },
-                            onMoreClick = { onMoreTrackOptions(track) }
-                        )
-                    }
+                    TrackRowItem(
+                        index = index,
+                        track = track,
+                        isPlayingCurrent = track.id == currentTrackId,
+                        isFavorite = track.id in favoriteIds,
+                        downloadProgress = downloads[track.id],
+                        imageLoader = imageLoader,
+                        onClick = { onPlayTrackInList(track, homeState.recentTracks) },
+                        onMoreClick = { onMoreTrackOptions(track) }
+                    )
                 }
             }
 
@@ -485,7 +480,6 @@ fun HomeScreen(
                                 ClayPanel(
                                     modifier = Modifier
                                         .width(164.dp)
-                                        .animateItem()
                                         .testTag("home_smart_mix_${mix.slug}")
                                         .clickable { onOpenSmartMix(mix) },
                                     shape = RoundedCornerShape(18.dp)
@@ -544,15 +538,10 @@ fun HomeScreen(
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(homeState.heavyTracks, key = { it.id }) { track ->
                                 val isCurrent = track.id == currentTrackId
-                                val cardArtistColor by animateColorAsState(
-                                    targetValue = if (isCurrent) colors.accentCopperBright else colors.textMuted,
-                                    animationSpec = tween(200),
-                                    label = "heavyArtistColor"
-                                )
+                                val cardArtistColor = if (isCurrent) colors.accentCopperBright else colors.textMuted
                                 ClayPanel(
                                     modifier = Modifier
                                         .width(152.dp)
-                                        .animateItem()
                                         .testTag("home_heavy_${track.id}")
                                         .clickable { onPlayTrackInList(track, homeState.heavyTracks) },
                                     shape = RoundedCornerShape(18.dp),
@@ -682,7 +671,6 @@ fun HomeScreen(
                                 ClayPanel(
                                     modifier = Modifier
                                         .width(164.dp)
-                                        .animateItem()
                                         .testTag("home_user_playlist_${pl.id}")
                                         .clickable { onOpenUserPlaylist(pl) },
                                     shape = RoundedCornerShape(18.dp)

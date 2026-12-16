@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.compose.runtime.Immutable
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -50,6 +51,13 @@ enum class SleepTimerOption(val label: String, val minutes: Int?) {
     END_OF_TRACK("End of Track", -1)
 }
 
+@Immutable
+data class PlaybackProgress(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L
+)
+
+@Immutable
 data class PlayerUiState(
     val queue: List<Track> = emptyList(),
     val currentIndex: Int = -1,
@@ -84,6 +92,9 @@ class MusicPlayerController(
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    private val _progressState = MutableStateFlow(PlaybackProgress())
+    val progressState: StateFlow<PlaybackProgress> = _progressState.asStateFlow()
 
     private val _activeDeckFlow = MutableStateFlow<ExoPlayer?>(null)
     val activeDeckFlow: StateFlow<ExoPlayer?> = _activeDeckFlow.asStateFlow()
@@ -164,6 +175,7 @@ class MusicPlayerController(
                 Player.STATE_BUFFERING -> _state.update { it.copy(isBuffering = true) }
                 Player.STATE_READY -> {
                     val dur = player.duration.takeIf { it > 0 } ?: 0L
+                    _progressState.update { it.copy(durationMs = dur) }
                     _state.update { it.copy(isBuffering = false, durationMs = dur, playbackError = null) }
                     equalizerController.attachToSession(player.audioSessionId)
                     applyNormalizationVolume(player, _state.value.currentTrack, _state.value.preferences)
@@ -277,7 +289,7 @@ class MusicPlayerController(
     fun seekTo(positionMs: Long) {
         val clamped = positionMs.coerceAtLeast(0L)
         activePlayer.seekTo(clamped)
-        _state.update { it.copy(positionMs = clamped) }
+        _progressState.update { it.copy(positionMs = clamped) }
         _state.value.currentTrack?.let { track ->
             onUserTransportAction?.invoke(track, activePlayer.isPlaying, clamped)
         }
@@ -515,10 +527,12 @@ class MusicPlayerController(
         player.playWhenReady = shouldPlay
         if (shouldPlay) player.play() else player.pause()
 
+        val initialDurMs = (track.durationSec * 1000).toLong().coerceAtLeast(0L)
+        _progressState.value = PlaybackProgress(positionMs = startMs, durationMs = initialDurMs)
         _state.update {
             it.copy(
                 positionMs = startMs,
-                durationMs = (track.durationSec * 1000).toLong().coerceAtLeast(0L),
+                durationMs = initialDurMs,
                 isPlaying = shouldPlay
             )
         }
@@ -530,12 +544,13 @@ class MusicPlayerController(
     private fun handleTrackEndedNaturally() {
         val st = _state.value
         val finishedTrack = st.currentTrack
+        val durMs = _progressState.value.durationMs.takeIf { it > 0L } ?: st.durationMs
         if (finishedTrack != null) {
             scope.launch {
                 repository.savePlayback(
                     finishedTrack.id,
                     positionSec = 0.0,
-                    durationSec = (st.durationMs / 1000.0).coerceAtLeast(finishedTrack.durationSec),
+                    durationSec = (durMs / 1000.0).coerceAtLeast(finishedTrack.durationSec),
                     finished = true
                 )
             }
@@ -555,6 +570,7 @@ class MusicPlayerController(
         if (nextIdx != null) {
             advanceToIndex(nextIdx, autoPlay = true)
         } else {
+            _progressState.update { it.copy(positionMs = 0L) }
             _state.update { it.copy(isPlaying = false, positionMs = 0L) }
         }
     }
@@ -637,21 +653,26 @@ class MusicPlayerController(
     private fun startTickerLoop() {
         scope.launch {
             while (isActive) {
-                delay(250L)
+                val activelyPlaying = activePlayer.isPlaying || isCrossfading
+                delay(if (activelyPlaying || sleepEndAtMs != null) 250L else 600L)
                 val st = _state.value
                 val track = st.currentTrack
+                if (track == null && sleepEndAtMs == null) continue
                 val pos = activePlayer.currentPosition.coerceAtLeast(0L)
                 val dur = activePlayer.duration.takeIf { it > 0 } ?: (track?.durationSec?.times(1000)?.toLong() ?: 0L)
 
-                if (st.positionMs != pos || st.durationMs != dur) {
-                    _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                val prevProg = _progressState.value
+                if (prevProg.positionMs != pos || prevProg.durationMs != dur) {
+                    _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
                 }
 
                 // Sleep timer countdown
                 val endMs = sleepEndAtMs
                 if (endMs != null && endMs > 0L) {
                     val rem = (endMs - System.currentTimeMillis()).coerceAtLeast(0L)
-                    _state.update { it.copy(sleepRemainingMs = rem) }
+                    if (st.sleepRemainingMs != rem) {
+                        _state.update { it.copy(sleepRemainingMs = rem) }
+                    }
                     if (rem <= 5000L && activePlayer.isPlaying) {
                         val fade = (rem / 5000f).coerceIn(0.05f, 1f)
                         activePlayer.volume = computeNormalizedGain(track, st.preferences) * fade
@@ -769,6 +790,12 @@ class MusicPlayerController(
                     pickRandomIndex(st.queue.size, setOf(nextIndex, nextPlanned))
                 } else null
 
+                val nextDur = incoming.duration.takeIf { d -> d > 0 }
+                    ?: (nextTrack.durationSec * 1000).toLong()
+                _progressState.value = PlaybackProgress(
+                    positionMs = incoming.currentPosition.coerceAtLeast(0L),
+                    durationMs = nextDur
+                )
                 _state.update {
                     it.copy(
                         currentIndex = nextIndex,
@@ -776,8 +803,7 @@ class MusicPlayerController(
                         plannedAfterIndex = afterPlanned,
                         isCrossfading = false,
                         isPlaying = incoming.isPlaying,
-                        durationMs = incoming.duration.takeIf { d -> d > 0 }
-                            ?: (nextTrack.durationSec * 1000).toLong()
+                        durationMs = nextDur
                     )
                 }
                 playRecordedForTrackId = null

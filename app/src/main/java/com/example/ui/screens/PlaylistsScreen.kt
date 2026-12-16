@@ -245,14 +245,10 @@ fun PlaylistsScreen(
                     }
                 }
                 items(state.smartMixes.chunked(2), key = { row -> "sm_${row.joinToString("_") { it.slug }}" }) { pair ->
-                    AnimatedEntranceItem(
-                        index = 2,
-                        modifier = Modifier.animateItem()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
                             pair.forEach { mix ->
                                 ClayPanel(
                                     modifier = Modifier
@@ -305,7 +301,6 @@ fun PlaylistsScreen(
                                 Spacer(modifier = Modifier.weight(1f))
                             }
                         }
-                    }
                 }
             }
 
@@ -323,14 +318,10 @@ fun PlaylistsScreen(
             }
 
             items(state.userPlaylists.chunked(2), key = { row -> "pl_${row.joinToString("_") { it.id.toString() }}" }) { pair ->
-                AnimatedEntranceItem(
-                    index = 4,
-                    modifier = Modifier.animateItem()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
                         pair.forEach { pl ->
                             ClayPanel(
                                 modifier = Modifier
@@ -373,7 +364,6 @@ fun PlaylistsScreen(
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
-                }
             }
         }
     }

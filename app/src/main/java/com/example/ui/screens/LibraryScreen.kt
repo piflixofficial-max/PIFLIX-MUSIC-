@@ -297,21 +297,16 @@ fun LibraryScreen(
                 }
             } else {
                 itemsIndexed(state.tracks, key = { _, t -> t.id }) { idx, track ->
-                    AnimatedEntranceItem(
-                        index = idx.coerceAtMost(6),
-                        modifier = Modifier.animateItem()
-                    ) {
-                        TrackRowItem(
-                            index = idx,
-                            track = track,
-                            isPlayingCurrent = track.id == currentTrackId,
-                            isFavorite = track.id in state.favoriteIds,
-                            downloadProgress = state.downloads[track.id],
-                            imageLoader = imageLoader,
-                            onClick = { onPlayTrack(track) },
-                            onMoreClick = { onMoreOptions(track) }
-                        )
-                    }
+                    TrackRowItem(
+                        index = idx,
+                        track = track,
+                        isPlayingCurrent = track.id == currentTrackId,
+                        isFavorite = track.id in state.favoriteIds,
+                        downloadProgress = state.downloads[track.id],
+                        imageLoader = imageLoader,
+                        onClick = { onPlayTrack(track) },
+                        onMoreClick = { onMoreOptions(track) }
+                    )
                 }
             }
         }
