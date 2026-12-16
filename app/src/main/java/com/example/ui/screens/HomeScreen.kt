@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -118,6 +117,15 @@ fun HomeScreen(
     val condensed = rememberScrollCondenseState(listState)
     LaunchedEffect(condensed) { onScrollCondenseChange(condensed) }
 
+    val recentTracks = remember(homeState.recentTracks) { homeState.recentTracks.take(6) }
+    val downloadsLabel = remember(homeState.offlineCount) {
+        if (homeState.offlineCount > 0) {
+            "Downloads (${homeState.offlineCount})"
+        } else {
+            "Downloads"
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -171,7 +179,7 @@ fun HomeScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            item(key = "home_header") {
+            item(key = "home_header", contentType = "home_header") {
                 AnimatedEntranceItem(index = 0) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Row(
@@ -197,108 +205,118 @@ fun HomeScreen(
                             listState = listState
                         )
 
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Button(
-                                onClick = onShuffleAll,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accentCrimson,
-                                    contentColor = Color.White
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("home_shuffle_all_btn")
-                            ) {
-                                Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Shuffle All",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1
-                                )
+                            item(key = "btn_shuffle", contentType = "action_btn") {
+                                Button(
+                                    onClick = onShuffleAll,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentCrimson,
+                                        contentColor = Color.White
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("home_shuffle_all_btn")
+                                ) {
+                                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Shuffle All",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
                             }
-                            Button(
-                                onClick = onOpenAudioHub,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.cardElevated,
-                                    contentColor = colors.textPrimary
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("home_mount_audio_btn")
-                            ) {
-                                Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.module_audio_hub),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1
-                                )
+                            item(key = "btn_audio_hub", contentType = "action_btn") {
+                                Button(
+                                    onClick = onOpenAudioHub,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.cardElevated,
+                                        contentColor = colors.textPrimary
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("home_mount_audio_btn")
+                                ) {
+                                    Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.module_audio_hub),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
                             }
-                            Button(
-                                onClick = onOpenPlaylists,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accentCopper.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
-                                    contentColor = colors.accentCopperBright
-                                ),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("home_playlists_jump_btn")
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = stringResource(R.string.module_playlists),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1
-                                )
+                            item(key = "btn_playlists", contentType = "action_btn") {
+                                Button(
+                                    onClick = onOpenPlaylists,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentCopper.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
+                                        contentColor = colors.accentCopperBright
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("home_playlists_jump_btn")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.module_playlists),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            HomeQuickPill(
-                                icon = Icons.Default.Favorite,
-                                label = stringResource(R.string.module_liked_songs),
-                                accent = colors.accentCrimson,
-                                tag = "home_quick_liked",
-                                onClick = onOpenLikedSongs
-                            )
-                            HomeQuickPill(
-                                icon = Icons.Default.DownloadDone,
-                                label = if (homeState.offlineCount > 0) {
-                                    "${stringResource(R.string.module_downloads)} (${homeState.offlineCount})"
-                                } else {
-                                    stringResource(R.string.module_downloads)
-                                },
-                                accent = colors.accentGreen,
-                                tag = "home_quick_downloads",
-                                onClick = onOpenOfflineDownloads
-                            )
-                            HomeQuickPill(
-                                icon = Icons.Default.BarChart,
-                                label = stringResource(R.string.module_stats),
-                                accent = colors.accentCopperBright,
-                                tag = "home_quick_stats",
-                                onClick = onOpenStats
-                            )
-                            HomeQuickPill(
-                                icon = Icons.Default.Groups,
-                                label = stringResource(R.string.module_party),
-                                accent = colors.accentCrimson,
-                                tag = "home_quick_party",
-                                onClick = onOpenWatchParty
-                            )
+                            item(key = "pill_liked", contentType = "quick_pill") {
+                                HomeQuickPill(
+                                    icon = Icons.Default.Favorite,
+                                    label = stringResource(R.string.module_liked_songs),
+                                    accent = colors.accentCrimson,
+                                    tag = "home_quick_liked",
+                                    onClick = onOpenLikedSongs
+                                )
+                            }
+                            item(key = "pill_downloads", contentType = "quick_pill") {
+                                HomeQuickPill(
+                                    icon = Icons.Default.DownloadDone,
+                                    label = downloadsLabel,
+                                    accent = colors.accentGreen,
+                                    tag = "home_quick_downloads",
+                                    onClick = onOpenOfflineDownloads
+                                )
+                            }
+                            item(key = "pill_stats", contentType = "quick_pill") {
+                                HomeQuickPill(
+                                    icon = Icons.Default.BarChart,
+                                    label = stringResource(R.string.module_stats),
+                                    accent = colors.accentCopperBright,
+                                    tag = "home_quick_stats",
+                                    onClick = onOpenStats
+                                )
+                            }
+                            item(key = "pill_party", contentType = "quick_pill") {
+                                HomeQuickPill(
+                                    icon = Icons.Default.Groups,
+                                    label = stringResource(R.string.module_party),
+                                    accent = colors.accentCrimson,
+                                    tag = "home_quick_party",
+                                    onClick = onOpenWatchParty
+                                )
+                            }
                         }
                     }
                 }
@@ -306,7 +324,7 @@ fun HomeScreen(
 
             // Suspended Process Resume Card
             homeState.resumeTrack?.let { resume ->
-                item(key = "home_resume") {
+                item(key = "home_resume", contentType = "home_resume") {
                     AnimatedEntranceItem(index = 1) {
                         val pct = if (resume.duration > 0.0) {
                             (resume.position / resume.duration).toFloat().coerceIn(0f, 1f)
@@ -330,8 +348,10 @@ fun HomeScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val posterUrl = PiFlixConfig.resolveUrl(resume.poster)
-                                        ?: resume.trackId?.let { PiFlixConfig.posterUrl(it, 240) }
+                                    val posterUrl = remember(resume.poster, resume.trackId) {
+                                        PiFlixConfig.resolveUrl(resume.poster)
+                                            ?: resume.trackId?.let { PiFlixConfig.posterUrl(it, 240) }
+                                    }
                                     TrackArtwork(
                                         model = posterUrl,
                                         imageLoader = imageLoader,
@@ -393,7 +413,7 @@ fun HomeScreen(
             }
 
             if (homeState.isLoading && homeState.recentTracks.isEmpty()) {
-                item(key = "home_loading") {
+                item(key = "home_loading", contentType = "home_loading") {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(28.dp),
                         contentAlignment = Alignment.Center
@@ -404,8 +424,8 @@ fun HomeScreen(
             }
 
             // 1. Recently Added Songs
-            if (homeState.recentTracks.isNotEmpty()) {
-                item(key = "home_recent_hdr") {
+            if (recentTracks.isNotEmpty()) {
+                item(key = "home_recent_hdr", contentType = "hdr_recent") {
                     AnimatedEntranceItem(index = 1) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -431,12 +451,18 @@ fun HomeScreen(
                         }
                     }
                 }
-                itemsIndexed(homeState.recentTracks.take(6), key = { _, t -> "recent_${t.id}" }) { index, track ->
+                itemsIndexed(
+                    recentTracks,
+                    key = { _, t -> "recent_${t.id}" },
+                    contentType = { _, _ -> "recent_track_item" }
+                ) { index, track ->
+                    val isCurrent = track.id == currentTrackId
+                    val isFav = track.id in favoriteIds
                     TrackRowItem(
                         index = index,
                         track = track,
-                        isPlayingCurrent = track.id == currentTrackId,
-                        isFavorite = track.id in favoriteIds,
+                        isPlayingCurrent = isCurrent,
+                        isFavorite = isFav,
                         downloadProgress = downloads[track.id],
                         imageLoader = imageLoader,
                         onClick = { onPlayTrackInList(track, homeState.recentTracks) },
@@ -447,7 +473,7 @@ fun HomeScreen(
 
             // 2. Smart Playlists Carousel
             if (homeState.smartMixes.isNotEmpty()) {
-                item(key = "home_smart_hdr") {
+                item(key = "home_smart_hdr", contentType = "hdr_smart") {
                     AnimatedEntranceItem(index = 2) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -473,10 +499,14 @@ fun HomeScreen(
                         }
                     }
                 }
-                item(key = "home_smart_row") {
+                item(key = "home_smart_row", contentType = "smart_row") {
                     AnimatedEntranceItem(index = 2) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(homeState.smartMixes, key = { it.slug }) { mix ->
+                            items(
+                                homeState.smartMixes,
+                                key = { it.slug },
+                                contentType = { "smart_mix_item" }
+                            ) { mix ->
                                 ClayPanel(
                                     modifier = Modifier
                                         .width(164.dp)
@@ -524,7 +554,7 @@ fun HomeScreen(
 
             // 3. Popular Songs Horizontal Row
             if (homeState.heavyTracks.isNotEmpty()) {
-                item(key = "home_heavy_hdr") {
+                item(key = "home_heavy_hdr", contentType = "hdr_heavy") {
                     AnimatedEntranceItem(index = 3) {
                         Text(
                             text = stringResource(R.string.heavy_rotation_section),
@@ -533,10 +563,14 @@ fun HomeScreen(
                         )
                     }
                 }
-                item(key = "home_heavy_row") {
+                item(key = "home_heavy_row", contentType = "heavy_row") {
                     AnimatedEntranceItem(index = 3) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(homeState.heavyTracks, key = { it.id }) { track ->
+                            items(
+                                homeState.heavyTracks,
+                                key = { it.id },
+                                contentType = { "heavy_track_item" }
+                            ) { track ->
                                 val isCurrent = track.id == currentTrackId
                                 val cardArtistColor = if (isCurrent) colors.accentCopperBright else colors.textMuted
                                 ClayPanel(
@@ -606,7 +640,7 @@ fun HomeScreen(
             }
 
             // 4. User Playlists Carousel
-            item(key = "home_user_pl_hdr") {
+            item(key = "home_user_pl_hdr", contentType = "hdr_user_pl") {
                 AnimatedEntranceItem(index = 4) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -633,7 +667,7 @@ fun HomeScreen(
                 }
             }
             if (homeState.userPlaylists.isEmpty()) {
-                item(key = "home_user_pl_empty") {
+                item(key = "home_user_pl_empty", contentType = "user_pl_empty") {
                     AnimatedEntranceItem(index = 4) {
                         ClayPanel(
                             modifier = Modifier
@@ -664,10 +698,14 @@ fun HomeScreen(
                     }
                 }
             } else {
-                item(key = "home_user_pl_row") {
+                item(key = "home_user_pl_row", contentType = "user_pl_row") {
                     AnimatedEntranceItem(index = 4) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(homeState.userPlaylists, key = { it.id }) { pl ->
+                            items(
+                                homeState.userPlaylists,
+                                key = { it.id },
+                                contentType = { "user_playlist_item" }
+                            ) { pl ->
                                 ClayPanel(
                                     modifier = Modifier
                                         .width(164.dp)

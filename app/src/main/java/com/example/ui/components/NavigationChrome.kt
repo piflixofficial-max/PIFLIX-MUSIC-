@@ -411,7 +411,7 @@ fun FloatingPillNavigationBar(
                             )
                             IconButton(
                                 onClick = { shortcutTabIndex = null },
-                                modifier = Modifier.size(32.dp)
+                                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,

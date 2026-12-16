@@ -273,26 +273,34 @@ private fun AuthenticatedAppShell(
     }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val isInDetailRoute = backStackEntry?.destination?.hasRoute(PlaylistDetailRoute::class) == true
-    val isInPartyStatsRoute = backStackEntry?.destination?.hasRoute(PartyAndStatsRoute::class) == true
+    val isInDetailRoute = remember(backStackEntry) {
+        backStackEntry?.destination?.hasRoute(PlaylistDetailRoute::class) == true
+    }
+    val isInPartyStatsRoute = remember(backStackEntry) {
+        backStackEntry?.destination?.hasRoute(PartyAndStatsRoute::class) == true
+    }
     val isInSecondaryRoute = isInDetailRoute || isInPartyStatsRoute
     val colors = PiFlixTheme.colors
 
-    fun selectTab(pageIndex: Int) {
-        menuExpanded = false
-        if (isInSecondaryRoute) {
-            navController.popBackStack(MainTabsRoute, inclusive = false)
-        }
-        scope.launch {
-            pagerState.animateScrollToPage(pageIndex.coerceIn(0, 3))
+    val selectTab: (Int) -> Unit = remember(isInSecondaryRoute, navController, scope, pagerState) {
+        { pageIndex ->
+            menuExpanded = false
+            if (isInSecondaryRoute) {
+                navController.popBackStack(MainTabsRoute, inclusive = false)
+            }
+            scope.launch {
+                pagerState.animateScrollToPage(pageIndex.coerceIn(0, 3))
+            }
         }
     }
 
-    fun openPartyOrStats(tabIndex: Int) {
-        menuExpanded = false
-        requestedPartyStatsTab = tabIndex
-        navController.navigate(PartyAndStatsRoute(initialTab = tabIndex)) {
-            launchSingleTop = true
+    val openPartyOrStats: (Int) -> Unit = remember(navController) {
+        { tabIndex ->
+            menuExpanded = false
+            requestedPartyStatsTab = tabIndex
+            navController.navigate(PartyAndStatsRoute(initialTab = tabIndex)) {
+                launchSingleTop = true
+            }
         }
     }
 
@@ -513,28 +521,62 @@ private fun AuthenticatedAppShell(
         )
     }
 
+    val onToggleThemeLambda = remember(isDarkTheme, libraryVm) {
+        { libraryVm.setDarkTheme(!isDarkTheme) }
+    }
+    val onRefreshLambda = remember(libraryVm) {
+        { libraryVm.refreshHome() }
+    }
+    val onOpenDrawerLambda = remember {
+        { drawerOpen = true }
+    }
+    val onCloseDrawerLambda = remember {
+        { drawerOpen = false }
+    }
+    val onSelectHomeLambda = remember {
+        { selectTab(0) }
+    }
+    val onSelectLibraryLambda = remember(libraryVm) {
+        {
+            libraryVm.updateFilter(LibraryFilter.ALL)
+            selectTab(1)
+        }
+    }
+    val onSelectLikedLambda = remember(libraryVm) {
+        {
+            libraryVm.updateFilter(LibraryFilter.LIKED)
+            selectTab(1)
+        }
+    }
+    val onSelectOfflineLambda = remember {
+        { selectTab(3) }
+    }
+    val onSelectPlaylistsLambda = remember {
+        { selectTab(2) }
+    }
+    val onSelectStatsLambda = remember {
+        { openPartyOrStats(0) }
+    }
+    val onSelectPartyLambda = remember {
+        { openPartyOrStats(1) }
+    }
+
     PushOverDrawerContainer(
         isOpen = drawerOpen,
         username = username,
         isDarkTheme = isDarkTheme,
         offlineCount = homeState.offlineCount,
         likedCount = libraryState.favoriteIds.size,
-        onClose = { drawerOpen = false },
-        onSelectHome = { selectTab(0) },
-        onSelectLibrary = {
-            libraryVm.updateFilter(LibraryFilter.ALL)
-            selectTab(1)
-        },
-        onSelectLiked = {
-            libraryVm.updateFilter(LibraryFilter.LIKED)
-            selectTab(1)
-        },
-        onSelectOffline = { selectTab(3) },
-        onSelectPlaylists = { selectTab(2) },
-        onSelectStats = { openPartyOrStats(0) },
-        onSelectParty = { openPartyOrStats(1) },
-        onToggleTheme = { libraryVm.setDarkTheme(!isDarkTheme) },
-        onRefresh = { libraryVm.refreshHome() },
+        onClose = onCloseDrawerLambda,
+        onSelectHome = onSelectHomeLambda,
+        onSelectLibrary = onSelectLibraryLambda,
+        onSelectLiked = onSelectLikedLambda,
+        onSelectOffline = onSelectOfflineLambda,
+        onSelectPlaylists = onSelectPlaylistsLambda,
+        onSelectStats = onSelectStatsLambda,
+        onSelectParty = onSelectPartyLambda,
+        onToggleTheme = onToggleThemeLambda,
+        onRefresh = onRefreshLambda,
         onLogout = onLogout
     ) {
         BoxWithConstraints(
@@ -556,7 +598,9 @@ private fun AuthenticatedAppShell(
                 animationSpec = tween(220, easing = FastOutSlowInEasing),
                 label = "bottomClearance"
             )
-            val contentBottomPadding = PaddingValues(bottom = bottomContentClearance)
+            val contentBottomPadding = remember(bottomContentClearance) {
+                PaddingValues(bottom = bottomContentClearance)
+            }
 
             Row(modifier = Modifier.fillMaxSize()) {
                 if (isWide) {
@@ -621,24 +665,24 @@ private fun AuthenticatedAppShell(
                                     state = pagerState,
                                     modifier = Modifier.fillMaxSize()
                                 ) { page ->
-                                    val pageOffset = (
-                                        (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
-                                        ).absoluteValue.coerceIn(0f, 1f)
-                                     val pageModifier = if (pageOffset > 0.002f) {
-                                         val pageScale = 1f - (pageOffset * 0.03f)
-                                         val pageAlpha = 1f - (pageOffset * 0.16f)
-                                         Modifier
-                                             .fillMaxSize()
-                                             .graphicsLayer {
-                                                 scaleX = pageScale
-                                                 scaleY = pageScale
-                                                 alpha = pageAlpha
-                                             }
-                                     } else {
-                                         Modifier.fillMaxSize()
-                                     }
-
-                                    Box(modifier = pageModifier) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .graphicsLayer {
+                                                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+                                                if (pageOffset > 0.002f) {
+                                                    val pScale = 1f - (pageOffset * 0.03f)
+                                                    val pAlpha = 1f - (pageOffset * 0.16f)
+                                                    scaleX = pScale
+                                                    scaleY = pScale
+                                                    alpha = pAlpha
+                                                } else {
+                                                    scaleX = 1f
+                                                    scaleY = 1f
+                                                    alpha = 1f
+                                                }
+                                            }
+                                    ) {
                                         when (page) {
                                             0 -> HomeScreen(
                                                 homeState = homeState,
@@ -649,10 +693,10 @@ private fun AuthenticatedAppShell(
                                                 isDarkTheme = isDarkTheme,
                                                 imageLoader = container.networkModule.imageLoader,
                                                 bottomContentPadding = contentBottomPadding,
-                                                onToggleTheme = { libraryVm.setDarkTheme(!isDarkTheme) },
-                                                onRefresh = { libraryVm.refreshHome() },
+                                                onToggleTheme = onToggleThemeLambda,
+                                                onRefresh = onRefreshLambda,
                                                 onLogout = onLogout,
-                                                onOpenDrawer = { drawerOpen = true },
+                                                onOpenDrawer = onOpenDrawerLambda,
                                                 onScrollCondenseChange = {
                                                     if (pagerState.currentPage == 0) isNavCondensed = it
                                                 },
@@ -671,18 +715,12 @@ private fun AuthenticatedAppShell(
                                                     sheetFromPlaylistId = null
                                                     sheetTrack = tr
                                                 },
-                                                onOpenAudioHub = {
-                                                    libraryVm.updateFilter(LibraryFilter.ALL)
-                                                    selectTab(1)
-                                                },
-                                                onOpenLikedSongs = {
-                                                    libraryVm.updateFilter(LibraryFilter.LIKED)
-                                                    selectTab(1)
-                                                },
-                                                onOpenPlaylists = { selectTab(2) },
-                                                onOpenOfflineDownloads = { selectTab(3) },
-                                                onOpenStats = { openPartyOrStats(0) },
-                                                onOpenWatchParty = { openPartyOrStats(1) }
+                                                onOpenAudioHub = onSelectLibraryLambda,
+                                                onOpenLikedSongs = onSelectLikedLambda,
+                                                onOpenPlaylists = onSelectPlaylistsLambda,
+                                                onOpenOfflineDownloads = onSelectOfflineLambda,
+                                                onOpenStats = onSelectStatsLambda,
+                                                onOpenWatchParty = onSelectPartyLambda
                                             )
 
                                             1 -> LibraryScreen(
@@ -691,7 +729,7 @@ private fun AuthenticatedAppShell(
                                                 imageLoader = container.networkModule.imageLoader,
                                                 bottomContentPadding = contentBottomPadding,
                                                 focusSearchNonce = focusSearchNonce,
-                                                onOpenDrawer = { drawerOpen = true },
+                                                onOpenDrawer = onOpenDrawerLambda,
                                                 onScrollCondenseChange = {
                                                     if (pagerState.currentPage == 1) isNavCondensed = it
                                                 },
@@ -713,7 +751,7 @@ private fun AuthenticatedAppShell(
                                                 bottomContentPadding = contentBottomPadding,
                                                 openCreateNonce = openCreatePlaylistNonce,
                                                 openImportNonce = openImportUrlNonce,
-                                                onOpenDrawer = { drawerOpen = true },
+                                                onOpenDrawer = onOpenDrawerLambda,
                                                 onScrollCondenseChange = {
                                                     if (pagerState.currentPage == 2) isNavCondensed = it
                                                 },
@@ -734,7 +772,7 @@ private fun AuthenticatedAppShell(
                                                 currentTrackId = playerState.currentTrack?.id,
                                                 imageLoader = container.networkModule.imageLoader,
                                                 bottomContentPadding = contentBottomPadding,
-                                                onOpenDrawer = { drawerOpen = true },
+                                                onOpenDrawer = onOpenDrawerLambda,
                                                 onScrollCondenseChange = {
                                                     if (pagerState.currentPage == 3) isNavCondensed = it
                                                 },
@@ -792,7 +830,7 @@ private fun AuthenticatedAppShell(
                                     requestedTab = requestedPartyStatsTab ?: args.initialTab,
                                     onConsumeRequestedTab = { requestedPartyStatsTab = null },
                                     onBack = { navController.popBackStack() },
-                                    onOpenDrawer = { drawerOpen = true },
+                                    onOpenDrawer = onOpenDrawerLambda,
                                     onScrollCondenseChange = { isNavCondensed = it },
                                     onSelectStatsPeriod = { partyStatsVm.loadStats(it) },
                                     onJoinCodeChange = { partyStatsVm.updateJoinCode(it) },
@@ -964,7 +1002,7 @@ private fun AuthenticatedAppShell(
                     Text("No playlists yet. Create one in the Playlists tab.", color = colors.textMuted)
                 } else {
                     LazyColumn(modifier = Modifier.height(220.dp)) {
-                        items(playlistsState.userPlaylists, key = { it.id }) { pl ->
+                        items(playlistsState.userPlaylists, key = { it.id }, contentType = { "user_playlist_dialog" }) { pl ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
