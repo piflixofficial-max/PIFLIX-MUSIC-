@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,8 +12,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,13 +31,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -72,9 +73,12 @@ import com.example.ui.components.ClayInsetBox
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollapsingLargeEditorialTitle
 import com.example.ui.components.CollapsingTopChrome
+import com.example.ui.components.StatsCardSkeleton
 import com.example.ui.components.SwipeBackAnywhereContainer
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.TrackRowSkeleton
+import com.example.ui.components.fadingHorizontalEdges
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PiFlixTheme
@@ -198,10 +202,10 @@ fun PartyAndStatsScreen(
                     .fillMaxWidth(),
                 transitionSpec = {
                     val forward = targetState > initialState
-                    (slideInHorizontally(tween(240)) { w -> if (forward) w / 4 else -w / 4 } +
-                        fadeIn(tween(220))) togetherWith
-                        (slideOutHorizontally(tween(200)) { w -> if (forward) -w / 6 else w / 6 } +
-                            fadeOut(tween(180)))
+                    (slideInHorizontally(tween(220, easing = FastOutSlowInEasing)) { w -> if (forward) w / 4 else -w / 4 } +
+                        fadeIn(tween(200, easing = FastOutSlowInEasing))) togetherWith
+                        (slideOutHorizontally(tween(150, easing = FastOutSlowInEasing)) { w -> if (forward) -w / 6 else w / 6 } +
+                            fadeOut(tween(130, easing = FastOutSlowInEasing)))
                 },
                 label = "partyStatsTab"
             ) { tab ->
@@ -233,7 +237,13 @@ fun PartyAndStatsScreen(
 
                         item(key = "stats_period") {
                             AnimatedEntranceItem(index = 1) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val periodScrollState = rememberScrollState()
+                                Row(
+                                    modifier = Modifier
+                                        .fadingHorizontalEdges(periodScrollState)
+                                        .horizontalScroll(periodScrollState),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     StatsPeriod.entries.forEach { period ->
                                         val selected = statsState.period == period
                                         FilterChip(
@@ -267,13 +277,9 @@ fun PartyAndStatsScreen(
 
                         if (statsState.isLoading) {
                             item(key = "stats_loading") {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(40.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    CircularProgressIndicator(color = colors.accentCrimson)
+                                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    StatsCardSkeleton()
+                                    repeat(3) { TrackRowSkeleton() }
                                 }
                             }
                         } else {

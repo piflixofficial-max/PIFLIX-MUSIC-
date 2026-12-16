@@ -92,6 +92,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -372,6 +373,12 @@ fun FloatingPillNavigationBar(
     )
 
     val activeShortcutTab = shortcutTabIndex?.let { idx -> tabs.getOrNull(idx) }
+    val popoverOrigin = remember(shortcutTabIndex, tabs.size) {
+        val idx = shortcutTabIndex ?: 0
+        val pivotX = ((idx + 0.5f) / (tabs.size + 1f)).coerceIn(0.15f, 0.85f)
+        TransformOrigin(pivotFractionX = pivotX, pivotFractionY = 1f)
+    }
+    val hairlineBorder = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
 
     Column(
         modifier = modifier
@@ -380,11 +387,21 @@ fun FloatingPillNavigationBar(
             .padding(bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Pattern #8: Hold-for-shortcuts popover right above the held tab
+        // Pattern #8: Origin-aware hold-for-shortcuts popover anchored above the held tab
         AnimatedVisibility(
             visible = activeShortcutTab != null && !menuExpanded,
-            enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.9f, animationSpec = spring(dampingRatio = 0.72f)),
-            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.92f)
+            enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                scaleIn(
+                    initialScale = 0.88f,
+                    transformOrigin = popoverOrigin,
+                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 460f)
+                ),
+            exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                scaleOut(
+                    targetScale = 0.90f,
+                    transformOrigin = popoverOrigin,
+                    animationSpec = tween(130, easing = FastOutSlowInEasing)
+                )
         ) {
             activeShortcutTab?.let { tab ->
                 ClayPanel(
@@ -411,7 +428,7 @@ fun FloatingPillNavigationBar(
                             )
                             IconButton(
                                 onClick = { shortcutTabIndex = null },
-                                modifier = Modifier.defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -429,7 +446,7 @@ fun FloatingPillNavigationBar(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .clip(RoundedCornerShape(12.dp))
                                     .testTag(shortcut.tag)
-                                    .clickable {
+                                    .tactileClickable(pressedScale = 0.98f) {
                                         shortcutTabIndex = null
                                         shortcut.onClick()
                                     }
@@ -492,13 +509,15 @@ fun FloatingPillNavigationBar(
                 ),
             shape = RoundedCornerShape(30.dp),
             color = if (colors.isDark) colors.panelSurface.copy(alpha = 0.97f) else colors.cardElevated.copy(alpha = 0.98f),
-            border = BorderStroke(1.dp, colors.borderHighlight)
+            border = BorderStroke(1.dp, hairlineBorder)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 AnimatedVisibility(
                     visible = menuExpanded,
-                    enter = fadeIn(tween(180)) + expandVertically(spring(dampingRatio = 0.82f)),
-                    exit = fadeOut(tween(130)) + shrinkVertically()
+                    enter = fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                        expandVertically(tween(220, easing = FastOutSlowInEasing)),
+                    exit = fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                        shrinkVertically(tween(140, easing = FastOutSlowInEasing))
                 ) {
                     Column(
                         modifier = Modifier
@@ -673,7 +692,7 @@ fun FloatingPillNavigationBar(
                     // Pattern #3 trigger button: '+' circle that grows the pill into a quick menu & rotates to '×'
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
@@ -682,7 +701,7 @@ fun FloatingPillNavigationBar(
                             )
                             .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
                             .testTag("nav_menu_expand_btn")
-                            .clickable {
+                            .tactileClickable(pressedScale = 0.92f) {
                                 shortcutTabIndex = null
                                 onToggleMenu()
                             },
@@ -1016,7 +1035,7 @@ private fun DrawerRowItem(
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .testTag(tag)
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.98f, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1056,6 +1075,12 @@ fun SwipeBackAnywhereContainer(
     val thresholdPx = with(density) { 108.dp.toPx() }
     val dragOffsetX = remember { Animatable(0f) }
 
+    LaunchedEffect(enabled) {
+        if (enabled) {
+            dragOffsetX.snapTo(0f)
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val widthPx = with(density) { maxWidth.toPx().coerceAtLeast(300f) }
         val progress = (dragOffsetX.value / widthPx).coerceIn(0f, 1f)
@@ -1090,8 +1115,12 @@ fun SwipeBackAnywhereContainer(
                                     val shouldPop = dragOffsetX.value >= thresholdPx
                                     scope.launch {
                                         if (shouldPop) {
-                                            dragOffsetX.animateTo(widthPx, tween(170))
+                                            dragOffsetX.animateTo(
+                                                widthPx,
+                                                tween(160, easing = FastOutSlowInEasing)
+                                            )
                                             onBack()
+                                            dragOffsetX.snapTo(0f)
                                         } else {
                                             dragOffsetX.animateTo(
                                                 0f,

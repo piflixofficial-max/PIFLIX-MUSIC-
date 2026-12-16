@@ -666,15 +666,16 @@ class MusicPlayerController(
                     _progressState.value = PlaybackProgress(positionMs = pos, durationMs = dur)
                 }
 
-                // Sleep timer countdown
+                // Sleep timer countdown with 30s smooth cosine volume fade-out
                 val endMs = sleepEndAtMs
                 if (endMs != null && endMs > 0L) {
                     val rem = (endMs - System.currentTimeMillis()).coerceAtLeast(0L)
                     if (st.sleepRemainingMs != rem) {
                         _state.update { it.copy(sleepRemainingMs = rem) }
                     }
-                    if (rem <= 5000L && activePlayer.isPlaying) {
-                        val fade = (rem / 5000f).coerceIn(0.05f, 1f)
+                    if (rem <= 30000L && activePlayer.isPlaying) {
+                        val progress = (rem / 30000f).coerceIn(0f, 1f)
+                        val fade = kotlin.math.cos(((1f - progress) * kotlin.math.PI / 2.0)).toFloat().coerceIn(0.05f, 1f)
                         activePlayer.volume = computeNormalizedGain(track, st.preferences) * fade
                     }
                     if (rem == 0L) {

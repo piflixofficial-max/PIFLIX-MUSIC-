@@ -4,12 +4,21 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -18,6 +27,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -103,7 +114,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlin.math.absoluteValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -121,12 +137,14 @@ import com.example.player.PlaybackProgress
 import com.example.player.PlayerUiState
 import com.example.player.SleepTimerOption
 import com.example.ui.components.AnimatedEqualizerBars
+import com.example.ui.components.BlurredIconSwap
 import com.example.ui.components.ClayInsetBox
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.SwipeBackAnywhereContainer
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.formatDurationMs
+import com.example.ui.components.tactileClickable
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.LyricsUiState
 import java.util.Locale
@@ -139,6 +157,7 @@ fun MiniPlayerBar(
     playerState: PlayerUiState,
     progressFlow: StateFlow<PlaybackProgress>,
     imageLoader: ImageLoader,
+    glowColors: ArtworkGlowColors? = null,
     onExpand: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onSkipNext: () -> Unit,
@@ -160,7 +179,7 @@ fun MiniPlayerBar(
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 4.dp)
             .testTag("mini_player_bar")
-            .clickable(onClick = onExpand),
+            .tactileClickable(pressedScale = 0.985f, onClick = onExpand),
         shape = RoundedCornerShape(22.dp),
         elevated = true
     ) {
@@ -181,7 +200,7 @@ fun MiniPlayerBar(
                     imageLoader = imageLoader,
                     contentDescription = stringResource(R.string.expand_player_cd),
                     modifier = Modifier.size(44.dp),
-                    cornerRadius = 10.dp
+                    cornerRadius = 12.dp
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -203,31 +222,41 @@ fun MiniPlayerBar(
                 IconButton(
                     onClick = onToggleFavorite,
                     modifier = Modifier
-                        .defaultMinSize(44.dp, 48.dp)
+                        .defaultMinSize(48.dp, 48.dp)
                         .testTag("mini_player_fav_btn")
                 ) {
-                    Icon(
-                        imageVector = if (playerState.isCurrentFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = stringResource(R.string.favorite_cd),
-                        tint = if (playerState.isCurrentFavorite) colors.accentCrimson else colors.textMuted
-                    )
+                    BlurredIconSwap(
+                        targetState = playerState.isCurrentFavorite,
+                        label = "miniFavSwap"
+                    ) { isFav ->
+                        Icon(
+                            imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = stringResource(R.string.favorite_cd),
+                            tint = if (isFav) colors.accentCrimson else colors.textMuted
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onTogglePlayPause,
                     modifier = Modifier
-                        .defaultMinSize(44.dp, 48.dp)
+                        .defaultMinSize(48.dp, 48.dp)
                         .testTag("mini_player_play_pause_btn")
                 ) {
-                    Icon(
-                        imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = stringResource(if (playerState.isPlaying) R.string.pause_cd else R.string.play_cd),
-                        tint = colors.accentCrimson
-                    )
+                    BlurredIconSwap(
+                        targetState = playerState.isPlaying,
+                        label = "miniPlaySwap"
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = stringResource(if (playing) R.string.pause_cd else R.string.play_cd),
+                            tint = colors.accentCrimson
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onSkipNext,
                     modifier = Modifier
-                        .defaultMinSize(44.dp, 48.dp)
+                        .defaultMinSize(48.dp, 48.dp)
                         .testTag("mini_player_next_btn")
                 ) {
                     Icon(
@@ -239,7 +268,7 @@ fun MiniPlayerBar(
                 IconButton(
                     onClick = { trayOpen = !trayOpen },
                     modifier = Modifier
-                        .defaultMinSize(40.dp, 48.dp)
+                        .defaultMinSize(44.dp, 48.dp)
                         .testTag("mini_player_tray_btn")
                 ) {
                     Icon(
@@ -250,7 +279,13 @@ fun MiniPlayerBar(
                 }
             }
 
-            AnimatedVisibility(visible = trayOpen) {
+            AnimatedVisibility(
+                visible = trayOpen,
+                enter = fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                    expandVertically(tween(200, easing = FastOutSlowInEasing)),
+                exit = fadeOut(tween(110, easing = FastOutSlowInEasing)) +
+                    shrinkVertically(tween(130, easing = FastOutSlowInEasing))
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -321,16 +356,17 @@ private fun TrayPillButton(
 ) {
     val colors = PiFlixTheme.colors
     Surface(
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(10.dp),
         color = if (active) accent.copy(alpha = 0.2f) else colors.cardSurface,
         border = BorderStroke(1.dp, if (active) accent else colors.borderHighlight),
         modifier = Modifier
-            .defaultMinSize(minWidth = 44.dp, minHeight = 38.dp)
+            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
             .testTag(tag)
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.94f, onClick = onClick)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -460,11 +496,16 @@ fun NowPlayingOverlay(
                                 .defaultMinSize(48.dp, 48.dp)
                                 .testTag("hud_fav_btn")
                         ) {
-                            Icon(
-                                imageVector = if (playerState.isCurrentFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = stringResource(R.string.favorite_cd),
-                                tint = if (playerState.isCurrentFavorite) colors.accentCrimson else colors.textPrimary
-                            )
+                            BlurredIconSwap(
+                                targetState = playerState.isCurrentFavorite,
+                                label = "hudFavSwap"
+                            ) { isFav ->
+                                Icon(
+                                    imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    contentDescription = stringResource(R.string.favorite_cd),
+                                    tint = if (isFav) colors.accentCrimson else colors.textPrimary
+                                )
+                            }
                         }
                     }
 
@@ -660,46 +701,67 @@ private fun DeckTabContent(
             .padding(bottom = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
-        ClayPanel(
-            modifier = Modifier
-                .fillMaxWidth(0.76f)
-                .widthIn(max = 300.dp)
-                .aspectRatio(1f)
-                .graphicsLayer {
-                    scaleX = artScale
-                    scaleY = artScale
-                },
-            shape = RoundedCornerShape(24.dp),
-            elevated = true
+        AnimatedContent(
+            targetState = track.id,
+            transitionSpec = {
+                (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
+                    slideInVertically(tween(240, easing = FastOutSlowInEasing)) { it / 3 } +
+                    fadeIn(tween(180)) +
+                    scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f))) togetherWith
+                    (slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { -it / 3 } +
+                        slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { it / 3 } +
+                        fadeOut(tween(140)) +
+                        scaleOut(targetScale = 0.88f, animationSpec = tween(140)))
+            },
+            label = "circularTrackTransition",
+            modifier = Modifier.fillMaxWidth()
         ) {
-            TrackArtwork(
-                model = track.artworkModel,
-                imageLoader = imageLoader,
-                contentDescription = track.title,
-                modifier = Modifier.fillMaxSize(),
-                cornerRadius = 22.dp
-            )
-        }
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(modifier = Modifier.height(8.dp))
+                ClayPanel(
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .widthIn(max = 300.dp)
+                        .aspectRatio(1f)
+                        .graphicsLayer {
+                            scaleX = artScale
+                            scaleY = artScale
+                        },
+                    shape = RoundedCornerShape(24.dp),
+                    elevated = true
+                ) {
+                    TrackArtwork(
+                        model = track.artworkModel,
+                        imageLoader = imageLoader,
+                        contentDescription = track.title,
+                        modifier = Modifier.fillMaxSize(),
+                        cornerRadius = 24.dp
+                    )
+                }
 
-        Spacer(modifier = Modifier.height(18.dp))
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
-            color = colors.textPrimary,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = if (track.album.isNotBlank()) "${track.artist} · ${track.album}" else track.artist,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.accentCopperBright,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+                Spacer(modifier = Modifier.height(18.dp))
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (track.album.isNotBlank()) "${track.artist} · ${track.album}" else track.artist,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.accentCopperBright,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(16.dp))
         DeckSeekSection(
@@ -740,7 +802,7 @@ private fun DeckTabContent(
                     .clip(CircleShape)
                     .background(colors.accentCrimson)
                     .testTag("hud_play_pause_btn")
-                    .clickable(onClick = onTogglePlayPause),
+                    .tactileClickable(pressedScale = 0.92f, onClick = onTogglePlayPause),
                 contentAlignment = Alignment.Center
             ) {
                 if (playerState.isBuffering) {
@@ -750,12 +812,17 @@ private fun DeckTabContent(
                         modifier = Modifier.size(28.dp)
                     )
                 } else {
-                    Icon(
-                        imageVector = if (playerState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = stringResource(if (playerState.isPlaying) R.string.pause_cd else R.string.play_cd),
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
+                    BlurredIconSwap(
+                        targetState = playerState.isPlaying,
+                        label = "hudPlaySwap"
+                    ) { playing ->
+                        Icon(
+                            imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = stringResource(if (playing) R.string.pause_cd else R.string.play_cd),
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
                 }
             }
             IconButton(
@@ -790,10 +857,10 @@ private fun DeckTabContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("hud_up_next_card")
-                    .clickable(onClick = onJumpToNextTrack),
-                shape = RoundedCornerShape(14.dp)
+                    .tactileClickable(pressedScale = 0.985f, onClick = onJumpToNextTrack),
+                shape = RoundedCornerShape(18.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
+                Column(modifier = Modifier.padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TerminalBadge(text = "UP NEXT", accent = colors.accentCopperBright)
                         Spacer(modifier = Modifier.width(10.dp))

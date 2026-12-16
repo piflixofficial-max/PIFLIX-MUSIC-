@@ -16,30 +16,38 @@ import com.google.common.util.concurrent.MoreExecutors
 
 class AppContainer(context: Context) {
     val appContext: Context = context.applicationContext
+    val deviceCapabilities: DeviceCapabilities = DevicePerformance.inspect(appContext)
     val settingsDataStore = SettingsDataStore(appContext)
-    val networkModule = NetworkModule(appContext)
-    val database = PiFlixDatabase.build(appContext)
-    val offlineDownloadManager = OfflineDownloadManager(
-        context = appContext,
-        okHttpClient = networkModule.okHttpClient,
-        api = networkModule.api,
-        dao = database.offlineTrackDao(),
-        moshi = networkModule.moshi
-    )
-    val repository = PiFlixRepository(
-        api = networkModule.api,
-        networkModule = networkModule,
-        settingsDataStore = settingsDataStore,
-        offlineDao = database.offlineTrackDao(),
-        downloadManager = offlineDownloadManager,
-        moshi = networkModule.moshi
-    )
-    val playerController = MusicPlayerController(
-        context = appContext,
-        okHttpClient = networkModule.okHttpClient,
-        repository = repository,
-        settingsDataStore = settingsDataStore
-    )
+    val networkModule = NetworkModule(appContext, deviceCapabilities)
+    val database: PiFlixDatabase by lazy { PiFlixDatabase.build(appContext) }
+    val offlineDownloadManager: OfflineDownloadManager by lazy {
+        OfflineDownloadManager(
+            context = appContext,
+            okHttpClient = networkModule.okHttpClient,
+            api = networkModule.api,
+            dao = database.offlineTrackDao(),
+            moshi = networkModule.moshi
+        )
+    }
+    val repository: PiFlixRepository by lazy {
+        PiFlixRepository(
+            api = networkModule.api,
+            networkModule = networkModule,
+            settingsDataStore = settingsDataStore,
+            offlineDao = database.offlineTrackDao(),
+            appCacheDao = database.appCacheDao(),
+            downloadManager = offlineDownloadManager,
+            moshi = networkModule.moshi
+        )
+    }
+    val playerController: MusicPlayerController by lazy {
+        MusicPlayerController(
+            context = appContext,
+            okHttpClient = networkModule.okHttpClient,
+            repository = repository,
+            settingsDataStore = settingsDataStore
+        )
+    }
 
     fun bindMediaSessionService() {
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
@@ -57,5 +65,26 @@ class PiFlixApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (!::container.isInitialized) return
+        when {
+            level >= TRIM_MEMORY_MODERATE -> container.networkModule.imageLoader.memoryCache?.clear()
+            level >= TRIM_MEMORY_RUNNING_LOW -> {
+                container.networkModule.imageLoader.memoryCache?.let { cache ->
+                    cache.trimMemory(level)
+                }
+            }
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::container.isInitialized) {
+            container.networkModule.imageLoader.memoryCache?.clear()
+        }
     }
 }

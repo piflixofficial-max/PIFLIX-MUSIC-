@@ -41,7 +41,8 @@ data class PlayerPreferences(
     val eqMidDb: Float = 0f,
     val eqTrebleDb: Float = 0f,
     val shuffleEnabled: Boolean = false,
-    val repeatMode: RepeatModePref = RepeatModePref.OFF
+    val repeatMode: RepeatModePref = RepeatModePref.OFF,
+    val autoDownloadLikedOnWifi: Boolean = false
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -63,6 +64,8 @@ class SettingsDataStore(private val context: Context) {
         val EQ_TREBLE = floatPreferencesKey("eq_treble_db")
         val SHUFFLE_ENABLED = booleanPreferencesKey("shuffle_enabled")
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches_csv")
+        val AUTO_DOWNLOAD_LIKED = booleanPreferencesKey("auto_download_liked_wifi")
     }
 
     val sessionFlow: Flow<UserSession> = context.dataStore.data.map { prefs ->
@@ -88,7 +91,8 @@ class SettingsDataStore(private val context: Context) {
             eqMidDb = (prefs[Keys.EQ_MID] ?: 0f).coerceIn(-20f, 20f),
             eqTrebleDb = (prefs[Keys.EQ_TREBLE] ?: 0f).coerceIn(-20f, 20f),
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
-            repeatMode = RepeatModePref.entries[repeatOrdinal]
+            repeatMode = RepeatModePref.entries[repeatOrdinal],
+            autoDownloadLikedOnWifi = prefs[Keys.AUTO_DOWNLOAD_LIKED] ?: false
         )
     }
 
@@ -156,5 +160,29 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setRepeatMode(mode: RepeatModePref) {
         context.dataStore.edit { it[Keys.REPEAT_MODE] = mode.ordinal }
+    }
+
+    suspend fun setAutoDownloadLikedOnWifi(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_DOWNLOAD_LIKED] = enabled }
+    }
+
+    val recentSearchesFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.RECENT_SEARCHES]?.split("|||")?.filter { it.isNotBlank() } ?: emptyList()
+    }
+
+    suspend fun addRecentSearch(query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES]?.split("|||")?.filter { it.isNotBlank() } ?: emptyList()
+            val updated = (listOf(clean) + current).distinct().take(6)
+            prefs[Keys.RECENT_SEARCHES] = updated.joinToString("|||")
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.RECENT_SEARCHES)
+        }
     }
 }

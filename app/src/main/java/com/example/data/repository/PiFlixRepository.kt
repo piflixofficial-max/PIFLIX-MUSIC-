@@ -1,5 +1,7 @@
 package com.example.data.repository
 
+import com.example.data.local.AppCacheDao
+import com.example.data.local.AppCacheEntity
 import com.example.data.local.OfflineTrackDao
 import com.example.data.local.OfflineTrackEntity
 import com.example.data.local.SettingsDataStore
@@ -23,15 +25,18 @@ import com.example.data.remote.PartyStateUpdateRequest
 import com.example.data.remote.PiFlixApi
 import com.example.data.remote.PiFlixConfig
 import com.example.data.remote.PlaylistFromQueueRequest
+import com.example.data.remote.PlaylistSummaryDto
 import com.example.data.remote.PlaylistTrackRequest
 import com.example.data.remote.ResumeResponse
 import com.example.data.remote.SavePlaybackRequest
+import com.example.data.remote.SmartMixSummaryDto
 import com.example.domain.model.SmartMix
 import com.example.domain.model.Track
 import com.example.domain.model.TrackLyrics
 import com.example.domain.model.UserPlaylist
 import com.example.domain.model.toDomain
 import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -49,6 +54,7 @@ class PiFlixRepository(
     private val networkModule: NetworkModule,
     private val settingsDataStore: SettingsDataStore,
     private val offlineDao: OfflineTrackDao,
+    private val appCacheDao: AppCacheDao,
     val downloadManager: OfflineDownloadManager,
     private val moshi: Moshi
 ) {
@@ -83,79 +89,30 @@ class PiFlixRepository(
         if (cleanUser.isEmpty() || password.isEmpty()) {
             return@withContext AuthResult.Failure("Enter both username and password.")
         }
-        return@withContext try {
-            val response = api.login(LoginRequest(cleanUser, password))
-            if (response.isSuccessful) {
-                val body = response.body()
-                if (body?.success == true && !body.token.isNullOrBlank()) {
-                    val cleanToken = body.token.trim()
-                    networkModule.updateToken(cleanToken)
-                    settingsDataStore.saveSession(
-                        token = cleanToken,
-                        username = body.username ?: cleanUser,
-                        role = body.role ?: "member"
-                    )
-                    AuthResult.Success(body.username ?: cleanUser, body.role ?: "member")
-                } else {
-                    AuthResult.Failure(body?.error ?: "Authentication failed.")
-                }
-            } else {
-                val errBody = runCatching { response.errorBody()?.string() }.getOrNull().orEmpty()
-                val parsedJsonErr = runCatching { JSONObject(errBody).optString("error") }.getOrNull()
-                    ?.takeIf { it.isNotBlank() }
-
-                val shouldTryCsrfFallback = response.code() in setOf(400, 404, 405) ||
-                    (response.code() == 403 && parsedJsonErr == null) ||
-                    errBody.contains("csrf", ignoreCase = true) ||
-                    errBody.contains("Security check", ignoreCase = true)
-
-                if (shouldTryCsrfFallback) {
-                    when (val outcome = networkModule.loginWithCsrfAndFormFallback(cleanUser, password)) {
-                        is CsrfLoginOutcome.BearerToken -> {
-                            networkModule.updateToken(outcome.token)
-                            settingsDataStore.saveSession(
-                                token = outcome.token,
-                                username = outcome.username ?: cleanUser,
-                                role = outcome.role ?: "member"
-                            )
-                            return@withContext AuthResult.Success(
-                                outcome.username ?: cleanUser,
-                                outcome.role ?: "member"
-                            )
-                        }
-                        is CsrfLoginOutcome.CookieSession -> {
-                            networkModule.activateCookieSession(outcome.cookies, outcome.csrfToken)
-                            settingsDataStore.saveSession(
-                                token = PiFlixConfig.COOKIE_SESSION_SENTINEL,
-                                username = outcome.username ?: cleanUser,
-                                role = outcome.role ?: "member",
-                                cookiesJson = NetworkModule.serializeCookies(outcome.cookies),
-                                csrfToken = outcome.csrfToken.orEmpty()
-                            )
-                            return@withContext AuthResult.Success(
-                                outcome.username ?: cleanUser,
-                                outcome.role ?: "member"
-                            )
-                        }
-                        is CsrfLoginOutcome.Failure -> {
-                            if (!outcome.message.isNullOrBlank()) {
-                                return@withContext AuthResult.Failure(outcome.message)
-                            }
-                        }
-                    }
-                }
-
-                AuthResult.Failure(
-                    parsedJsonErr ?: when (response.code()) {
-                        401 -> "Invalid username or password."
-                        403 -> "Access denied (403)."
-                        429 -> "Too many login attempts. Please wait a minute."
-                        else -> "Server error (${response.code()})."
-                    }
+        return@withContext when (val outcome = networkModule.loginWithCsrfAndFormFallback(cleanUser, password)) {
+            is CsrfLoginOutcome.BearerToken -> {
+                networkModule.updateToken(outcome.token)
+                settingsDataStore.saveSession(
+                    token = outcome.token,
+                    username = outcome.username ?: cleanUser,
+                    role = outcome.role ?: "member"
                 )
+                AuthResult.Success(outcome.username ?: cleanUser, outcome.role ?: "member")
             }
-        } catch (t: Throwable) {
-            AuthResult.Failure("Unable to reach PiFlix server: ${t.localizedMessage ?: "Network error"}")
+            is CsrfLoginOutcome.CookieSession -> {
+                networkModule.activateCookieSession(outcome.cookies, outcome.csrfToken)
+                settingsDataStore.saveSession(
+                    token = PiFlixConfig.COOKIE_SESSION_SENTINEL,
+                    username = outcome.username ?: cleanUser,
+                    role = outcome.role ?: "member",
+                    cookiesJson = NetworkModule.serializeCookies(outcome.cookies),
+                    csrfToken = outcome.csrfToken.orEmpty()
+                )
+                AuthResult.Success(outcome.username ?: cleanUser, outcome.role ?: "member")
+            }
+            is CsrfLoginOutcome.Failure -> {
+                AuthResult.Failure(outcome.message ?: "Invalid username or password.")
+            }
         }
     }
 
@@ -228,8 +185,17 @@ class PiFlixRepository(
     }
 
     suspend fun getSmartMixes(): Result<List<SmartMix>> = withContext(Dispatchers.IO) {
-        runCatching {
-            api.getSmartMixes().map { dto ->
+        val cacheKey = "smart_mixes_cache"
+        val smartMixType = Types.newParameterizedType(List::class.java, SmartMixSummaryDto::class.java)
+        val adapter = moshi.adapter<List<SmartMixSummaryDto>>(smartMixType)
+
+        try {
+            val dtos = api.getSmartMixes()
+            runCatching {
+                val json = adapter.toJson(dtos)
+                appCacheDao.upsertCache(AppCacheEntity(cacheKey, json, System.currentTimeMillis()))
+            }
+            Result.success(dtos.map { dto ->
                 SmartMix(
                     slug = dto.slug,
                     name = dto.name,
@@ -237,7 +203,24 @@ class PiFlixRepository(
                     count = dto.count,
                     posterUrls = dto.posters.mapNotNull { PiFlixConfig.resolveUrl(it) }
                 )
+            })
+        } catch (t: Throwable) {
+            val cachedJson = appCacheDao.getCache(cacheKey)
+            if (!cachedJson.isNullOrBlank()) {
+                val cachedDtos = runCatching { adapter.fromJson(cachedJson) }.getOrNull()
+                if (!cachedDtos.isNullOrEmpty()) {
+                    return@withContext Result.success(cachedDtos.map { dto ->
+                        SmartMix(
+                            slug = dto.slug,
+                            name = dto.name,
+                            description = dto.description,
+                            count = dto.count,
+                            posterUrls = dto.posters.mapNotNull { PiFlixConfig.resolveUrl(it) }
+                        )
+                    })
+                }
             }
+            Result.failure(t)
         }
     }
 
@@ -291,15 +274,40 @@ class PiFlixRepository(
     }
 
     suspend fun getPlaylists(): Result<List<UserPlaylist>> = withContext(Dispatchers.IO) {
-        runCatching {
-            api.getPlaylists().map { dto ->
+        val cacheKey = "playlists_cache"
+        val playlistType = Types.newParameterizedType(List::class.java, PlaylistSummaryDto::class.java)
+        val adapter = moshi.adapter<List<PlaylistSummaryDto>>(playlistType)
+
+        try {
+            val dtos = api.getPlaylists()
+            runCatching {
+                val json = adapter.toJson(dtos)
+                appCacheDao.upsertCache(AppCacheEntity(cacheKey, json, System.currentTimeMillis()))
+            }
+            Result.success(dtos.map { dto ->
                 UserPlaylist(
                     id = dto.id,
                     name = dto.name,
                     count = dto.count,
                     posterUrls = dto.posters.mapNotNull { PiFlixConfig.resolveUrl(it) }
                 )
+            })
+        } catch (t: Throwable) {
+            val cachedJson = appCacheDao.getCache(cacheKey)
+            if (!cachedJson.isNullOrBlank()) {
+                val cachedDtos = runCatching { adapter.fromJson(cachedJson) }.getOrNull()
+                if (!cachedDtos.isNullOrEmpty()) {
+                    return@withContext Result.success(cachedDtos.map { dto ->
+                        UserPlaylist(
+                            id = dto.id,
+                            name = dto.name,
+                            count = dto.count,
+                            posterUrls = dto.posters.mapNotNull { PiFlixConfig.resolveUrl(it) }
+                        )
+                    })
+                }
             }
+            Result.failure(t)
         }
     }
 
@@ -393,46 +401,34 @@ class PiFlixRepository(
     suspend fun pollPartyState(code: String): Result<PartySnapshotDto> = withContext(Dispatchers.IO) {
         runCatching {
             val resp = api.getPartyState(code)
-            val body = resp.body()
-            if (resp.isSuccessful && body != null) body
-            else error(extractError(resp.errorBody()?.string()) ?: "Room closed")
+            resp.body() ?: error("Failed to get party state")
         }
     }
 
-    suspend fun pushPartyState(
-        code: String,
-        trackId: Int? = null,
-        playing: Boolean? = null,
-        positionSec: Double? = null
-    ): Result<PartySnapshotDto> = withContext(Dispatchers.IO) {
+    suspend fun leaveParty(code: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val resp = api.updatePartyState(
-                code,
-                PartyStateUpdateRequest(itemId = trackId, playing = playing, position = positionSec, rate = 1.0)
-            )
-            val body = resp.body()
-            if (resp.isSuccessful && body != null) body
-            else error(extractError(resp.errorBody()?.string()) ?: "Failed to sync room state")
+            api.leaveParty(code)
+            Unit
         }
     }
 
-    suspend fun sendPartyChat(code: String, text: String): Result<PartySnapshotDto> = withContext(Dispatchers.IO) {
+    suspend fun sendPartyChat(code: String, message: String): Result<PartySnapshotDto> = withContext(Dispatchers.IO) {
         runCatching {
-            val resp = api.sendPartyChat(code, PartyChatRequest(text.trim()))
-            val body = resp.body()
-            if (resp.isSuccessful && body != null) body
-            else error(extractError(resp.errorBody()?.string()) ?: "Failed to send message")
+            val resp = api.sendPartyChat(code, PartyChatRequest(message.trim()))
+            resp.body() ?: error("Failed to send chat")
         }
     }
 
-    suspend fun leaveParty(code: String) {
-        withContext(Dispatchers.IO) {
-            runCatching { api.leaveParty(code) }
+    suspend fun pushPartyState(code: String, trackId: Int, playing: Boolean, positionSec: Double): Result<PartySnapshotDto> = withContext(Dispatchers.IO) {
+        runCatching {
+            val resp = api.updatePartyState(code, PartyStateUpdateRequest(itemId = trackId, playing = playing, position = positionSec))
+            resp.body() ?: error("Failed to push party state")
         }
     }
+}
 
-    private fun extractError(raw: String?): String? {
-        if (raw.isNullOrBlank()) return null
-        return runCatching { JSONObject(raw).optString("error").takeIf { it.isNotBlank() } }.getOrNull()
-    }
+private fun extractError(errBody: String?): String? {
+    return runCatching {
+        JSONObject(errBody.orEmpty()).optString("error").takeIf { it.isNotBlank() }
+    }.getOrNull()
 }

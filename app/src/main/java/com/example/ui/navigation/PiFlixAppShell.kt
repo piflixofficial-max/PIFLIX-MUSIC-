@@ -643,20 +643,20 @@ private fun AuthenticatedAppShell(
                             navController = navController,
                             startDestination = MainTabsRoute,
                             enterTransition = {
-                                slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { it / 5 } +
-                                    fadeIn(tween(220))
+                                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } +
+                                    fadeIn(tween(200, easing = FastOutSlowInEasing))
                             },
                             exitTransition = {
-                                slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                    fadeOut(tween(180))
+                                slideOutHorizontally(tween(150, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                    fadeOut(tween(130, easing = FastOutSlowInEasing))
                             },
                             popEnterTransition = {
-                                slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                    fadeIn(tween(220))
+                                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                    fadeIn(tween(200, easing = FastOutSlowInEasing))
                             },
                             popExitTransition = {
-                                slideOutHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 4 } +
-                                    fadeOut(tween(180))
+                                slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 4 } +
+                                    fadeOut(tween(130, easing = FastOutSlowInEasing))
                             },
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize()
                         ) {
@@ -700,8 +700,14 @@ private fun AuthenticatedAppShell(
                                                 onScrollCondenseChange = {
                                                     if (pagerState.currentPage == 0) isNavCondensed = it
                                                 },
-                                                onResumeTrack = { res -> libraryVm.resumeSuspended(res) },
-                                                onShuffleAll = { libraryVm.shuffleEntireLibrary() },
+                                                onResumeTrack = { res ->
+                                                    libraryVm.resumeSuspended(res)
+                                                    nowPlayingExpanded = true
+                                                },
+                                                onShuffleAll = {
+                                                    libraryVm.shuffleEntireLibrary()
+                                                    nowPlayingExpanded = true
+                                                },
                                                 onOpenSmartMix = { mix ->
                                                     libraryVm.openSmartMix(mix.slug)
                                                     navController.navigate(PlaylistDetailRoute(smartSlug = mix.slug))
@@ -710,7 +716,10 @@ private fun AuthenticatedAppShell(
                                                     libraryVm.openUserPlaylist(pl.id)
                                                     navController.navigate(PlaylistDetailRoute(playlistId = pl.id))
                                                 },
-                                                onPlayTrackInList = { tr, list -> libraryVm.playTrackInList(tr, list) },
+                                                onPlayTrackInList = { tr, list ->
+                                                    libraryVm.playTrackInList(tr, list)
+                                                    nowPlayingExpanded = true
+                                                },
                                                 onMoreTrackOptions = { tr ->
                                                     sheetFromPlaylistId = null
                                                     sheetTrack = tr
@@ -884,6 +893,7 @@ private fun AuthenticatedAppShell(
                                 playerState = playerState,
                                 progressFlow = playerVm.playbackProgress,
                                 imageLoader = container.networkModule.imageLoader,
+                                glowColors = glowColors,
                                 onExpand = { nowPlayingExpanded = true },
                                 onTogglePlayPause = { playerVm.togglePlayPause() },
                                 onSkipNext = { playerVm.skipToNext() },
@@ -919,8 +929,10 @@ private fun AuthenticatedAppShell(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = nowPlayingExpanded && playerState.currentTrack != null,
-                enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it },
-                exit = slideOutVertically(tween(220, easing = FastOutSlowInEasing)) { it }
+                enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it } +
+                    fadeIn(tween(200, easing = FastOutSlowInEasing)),
+                exit = slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { it } +
+                    fadeOut(tween(140, easing = FastOutSlowInEasing))
             ) {
                 NowPlayingOverlay(
                     playerState = playerState,

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,8 +57,10 @@ import com.example.domain.model.Track
 import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollageArtwork
+import com.example.ui.components.StatsCardSkeleton
 import com.example.ui.components.SwipeBackAnywhereContainer
 import com.example.ui.components.TrackRowItem
+import com.example.ui.components.TrackRowSkeleton
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.PlaylistDetailUiState
@@ -177,11 +178,9 @@ fun PlaylistDetailScreen(
             ) {
                 if (state.isLoading) {
                     item(key = "pl_detail_loading") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(48.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator(color = colors.accentCrimson)
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StatsCardSkeleton()
+                            repeat(5) { TrackRowSkeleton() }
                         }
                     }
                 } else {
@@ -189,13 +188,13 @@ fun PlaylistDetailScreen(
                         AnimatedEntranceItem(index = 0) {
                             ClayPanel(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(24.dp),
+                                shape = RoundedCornerShape(30.dp),
                                 elevated = true
                             ) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(18.dp),
+                                        .padding(14.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     val posters = state.tracks.mapNotNull { it.artworkModel }.distinct().take(4)
@@ -205,8 +204,8 @@ fun PlaylistDetailScreen(
                                         modifier = Modifier
                                             .fillMaxWidth(0.58f)
                                             .aspectRatio(1f)
-                                            .shadow(10.dp, RoundedCornerShape(20.dp)),
-                                        cornerRadius = 20.dp
+                                            .shadow(10.dp, RoundedCornerShape(16.dp)),
+                                        cornerRadius = 16.dp
                                     )
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Text(

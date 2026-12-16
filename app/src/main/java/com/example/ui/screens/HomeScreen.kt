@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,7 +36,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +66,7 @@ import com.example.domain.model.Track
 import com.example.domain.model.UserPlaylist
 import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.AnimatedEqualizerBars
+import com.example.ui.components.CarouselCardSkeleton
 import com.example.ui.components.ClayInsetBox
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollageArtwork
@@ -79,8 +77,11 @@ import com.example.ui.components.PiFlixWordmark
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackRowItem
+import com.example.ui.components.TrackRowSkeleton
+import com.example.ui.components.fadingHorizontalEdges
 import com.example.ui.components.formatDuration
 import com.example.ui.components.rememberScrollCondenseState
+import com.example.ui.components.tactileClickable
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.HomeUiState
 
@@ -205,9 +206,15 @@ fun HomeScreen(
                             listState = listState
                         )
 
+                        val actionsRowState = rememberLazyListState()
+                        val quickPillsRowState = rememberLazyListState()
+
                         LazyRow(
+                            state = actionsRowState,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fadingHorizontalEdges(actionsRowState)
                         ) {
                             item(key = "btn_shuffle", contentType = "action_btn") {
                                 Button(
@@ -278,8 +285,11 @@ fun HomeScreen(
                         }
 
                         LazyRow(
+                            state = quickPillsRowState,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fadingHorizontalEdges(quickPillsRowState)
                         ) {
                             item(key = "pill_liked", contentType = "quick_pill") {
                                 HomeQuickPill(
@@ -333,7 +343,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("home_resume_card")
-                                .clickable { onResumeTrack(resume) },
+                                .tactileClickable(pressedScale = 0.985f) { onResumeTrack(resume) },
                             shape = RoundedCornerShape(20.dp),
                             elevated = true,
                             accentLeftBar = true,
@@ -414,11 +424,13 @@ fun HomeScreen(
 
             if (homeState.isLoading && homeState.recentTracks.isEmpty()) {
                 item(key = "home_loading", contentType = "home_loading") {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(28.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = colors.accentCrimson)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        repeat(3) { TrackRowSkeleton() }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CarouselCardSkeleton()
+                            CarouselCardSkeleton()
+                        }
                     }
                 }
             }
@@ -439,8 +451,9 @@ fun HomeScreen(
                             )
                             Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 36.dp)
-                                    .clickable(onClick = onOpenAudioHub),
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .tactileClickable(pressedScale = 0.94f, onClick = onOpenAudioHub),
                                 contentAlignment = Alignment.Center
                             ) {
                                 TerminalBadge(
@@ -487,8 +500,9 @@ fun HomeScreen(
                             )
                             Box(
                                 modifier = Modifier
-                                    .defaultMinSize(minHeight = 36.dp)
-                                    .clickable(onClick = onOpenPlaylists),
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .tactileClickable(pressedScale = 0.94f, onClick = onOpenPlaylists),
                                 contentAlignment = Alignment.Center
                             ) {
                                 TerminalBadge(
@@ -501,7 +515,12 @@ fun HomeScreen(
                 }
                 item(key = "home_smart_row", contentType = "smart_row") {
                     AnimatedEntranceItem(index = 2) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val smartRowState = rememberLazyListState()
+                        LazyRow(
+                            state = smartRowState,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fadingHorizontalEdges(smartRowState)
+                        ) {
                             items(
                                 homeState.smartMixes,
                                 key = { it.slug },
@@ -511,10 +530,10 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(164.dp)
                                         .testTag("home_smart_mix_${mix.slug}")
-                                        .clickable { onOpenSmartMix(mix) },
-                                    shape = RoundedCornerShape(18.dp)
+                                        .tactileClickable(pressedScale = 0.97f) { onOpenSmartMix(mix) },
+                                    shape = RoundedCornerShape(22.dp)
                                 ) {
-                                    Column(modifier = Modifier.padding(11.dp)) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
                                         Box {
                                             CollageArtwork(
                                                 posters = mix.posterUrls,
@@ -565,7 +584,12 @@ fun HomeScreen(
                 }
                 item(key = "home_heavy_row", contentType = "heavy_row") {
                     AnimatedEntranceItem(index = 3) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val heavyRowState = rememberLazyListState()
+                        LazyRow(
+                            state = heavyRowState,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fadingHorizontalEdges(heavyRowState)
+                        ) {
                             items(
                                 homeState.heavyTracks,
                                 key = { it.id },
@@ -577,8 +601,10 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(152.dp)
                                         .testTag("home_heavy_${track.id}")
-                                        .clickable { onPlayTrackInList(track, homeState.heavyTracks) },
-                                    shape = RoundedCornerShape(18.dp),
+                                        .tactileClickable(pressedScale = 0.97f) {
+                                            onPlayTrackInList(track, homeState.heavyTracks)
+                                        },
+                                    shape = RoundedCornerShape(22.dp),
                                     elevated = isCurrent,
                                     accentLeftBar = isCurrent,
                                     accentBarColor = colors.accentCrimson
@@ -654,8 +680,9 @@ fun HomeScreen(
                         )
                         Box(
                             modifier = Modifier
-                                .defaultMinSize(minHeight = 36.dp)
-                                .clickable(onClick = onOpenPlaylists),
+                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .tactileClickable(pressedScale = 0.94f, onClick = onOpenPlaylists),
                             contentAlignment = Alignment.Center
                         ) {
                             TerminalBadge(
@@ -673,7 +700,7 @@ fun HomeScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("home_empty_playlists_card")
-                                .clickable(onClick = onOpenPlaylists),
+                                .tactileClickable(pressedScale = 0.985f, onClick = onOpenPlaylists),
                             shape = RoundedCornerShape(16.dp)
                         ) {
                             Row(
@@ -700,7 +727,12 @@ fun HomeScreen(
             } else {
                 item(key = "home_user_pl_row", contentType = "user_pl_row") {
                     AnimatedEntranceItem(index = 4) {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val userPlRowState = rememberLazyListState()
+                        LazyRow(
+                            state = userPlRowState,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.fadingHorizontalEdges(userPlRowState)
+                        ) {
                             items(
                                 homeState.userPlaylists,
                                 key = { it.id },
@@ -710,10 +742,10 @@ fun HomeScreen(
                                     modifier = Modifier
                                         .width(164.dp)
                                         .testTag("home_user_playlist_${pl.id}")
-                                        .clickable { onOpenUserPlaylist(pl) },
-                                    shape = RoundedCornerShape(18.dp)
+                                        .tactileClickable(pressedScale = 0.97f) { onOpenUserPlaylist(pl) },
+                                    shape = RoundedCornerShape(22.dp)
                                 ) {
-                                    Column(modifier = Modifier.padding(11.dp)) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
                                         CollageArtwork(
                                             posters = pl.posterUrls,
                                             imageLoader = imageLoader,
@@ -755,18 +787,19 @@ private fun HomeQuickPill(
     onClick: () -> Unit
 ) {
     val colors = PiFlixTheme.colors
+    val hairline = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = colors.cardSurface,
-        border = BorderStroke(1.dp, colors.borderHighlight),
+        border = BorderStroke(1.dp, hairline),
         modifier = Modifier
-            .defaultMinSize(minHeight = 40.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .clip(RoundedCornerShape(14.dp))
             .testTag(tag)
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.95f, onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {

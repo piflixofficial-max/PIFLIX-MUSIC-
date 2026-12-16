@@ -1,20 +1,30 @@
 package com.example.ui.components
 
+import android.os.Build
+import com.example.LocalPerformanceTier
+import com.example.PerformanceTier
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,11 +39,12 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -63,25 +74,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +109,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.domain.model.DownloadProgress
 import com.example.domain.model.Track
@@ -101,6 +117,8 @@ import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PiFlixTheme
 import kotlinx.coroutines.delay
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 fun formatDuration(seconds: Double): String {
     val total = seconds.toLong().coerceAtLeast(0L)
@@ -110,6 +128,308 @@ fun formatDuration(seconds: Double): String {
 }
 
 fun formatDurationMs(ms: Long): String = formatDuration(ms / 1000.0)
+
+/**
+ * Immediate (< 16ms) tactile spring press feedback without layout shifts.
+ */
+fun Modifier.tactileClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.97f,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 560f),
+        label = "tactileScale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = LocalIndication.current,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
+
+/**
+ * Smoothly fades the left/right edges of a horizontal LazyRow carousel when scrollable,
+ * avoiding hard content clipping at viewport edges.
+ */
+fun Modifier.fadingHorizontalEdges(
+    listState: LazyListState,
+    edgeWidth: Dp = 20.dp
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadePx = edgeWidth.toPx().coerceAtMost(size.width * 0.25f)
+        if (fadePx <= 0f) return@drawWithContent
+        if (listState.canScrollBackward) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startX = 0f,
+                    endX = fadePx
+                ),
+                topLeft = Offset.Zero,
+                size = Size(fadePx, size.height),
+                blendMode = BlendMode.DstIn
+            )
+        }
+        if (listState.canScrollForward) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = size.width - fadePx,
+                    endX = size.width
+                ),
+                topLeft = Offset(size.width - fadePx, 0f),
+                size = Size(fadePx, size.height),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }
+
+/**
+ * Smoothly fades the left/right edges of a horizontally scrollable Row when scrollable.
+ */
+fun Modifier.fadingHorizontalEdges(
+    scrollState: ScrollState,
+    edgeWidth: Dp = 18.dp
+): Modifier = this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fadePx = edgeWidth.toPx().coerceAtMost(size.width * 0.25f)
+        if (fadePx <= 0f) return@drawWithContent
+        if (scrollState.canScrollBackward) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, Color.Black),
+                    startX = 0f,
+                    endX = fadePx
+                ),
+                topLeft = Offset.Zero,
+                size = Size(fadePx, size.height),
+                blendMode = BlendMode.DstIn
+            )
+        }
+        if (scrollState.canScrollForward) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Black, Color.Transparent),
+                    startX = size.width - fadePx,
+                    endX = size.width
+                ),
+                topLeft = Offset(size.width - fadePx, 0f),
+                size = Size(fadePx, size.height),
+                blendMode = BlendMode.DstIn
+            )
+        }
+    }
+
+/**
+ * Crossfades stateful icons (Play/Pause, Favorite/Unfavorite) with scale and subtle motion blur.
+ */
+@Composable
+fun <T> BlurredIconSwap(
+    targetState: T,
+    modifier: Modifier = Modifier,
+    label: String = "iconSwap",
+    content: @Composable (T) -> Unit
+) {
+    val perfTier = LocalPerformanceTier.current
+    AnimatedContent(
+        targetState = targetState,
+        modifier = modifier,
+        transitionSpec = {
+            (fadeIn(tween(180, easing = FastOutSlowInEasing)) +
+                scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = 480f)
+                )) togetherWith
+                (fadeOut(tween(120, easing = FastOutSlowInEasing)) +
+                    scaleOut(targetScale = 0.72f, animationSpec = tween(120, easing = FastOutSlowInEasing)))
+        },
+        label = label
+    ) { state ->
+        val blurRadius by transition.animateDp(
+            transitionSpec = { tween(180, easing = FastOutSlowInEasing) },
+            label = "iconSwapBlur"
+        ) { enterExit ->
+            if (enterExit == EnterExitState.Visible) 0.dp else 4.dp
+        }
+        val blurModifier = if (perfTier != PerformanceTier.LOW && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0.2.dp) {
+            Modifier.blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+        } else {
+            Modifier
+        }
+        Box(modifier = blurModifier, contentAlignment = Alignment.Center) {
+            content(state)
+        }
+    }
+}
+
+@Composable
+fun rememberShimmerBrush(): Brush {
+    val colors = PiFlixTheme.colors
+    val base = colors.cardElevated
+    val highlight = if (colors.isDark) {
+        Color.White.copy(alpha = 0.10f)
+    } else {
+        Color.White.copy(alpha = 0.65f)
+    }
+    val transition = rememberInfiniteTransition(label = "skeletonShimmer")
+    val shift by transition.animateFloat(
+        initialValue = -0.4f,
+        targetValue = 1.4f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1150, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmerShift"
+    )
+    return Brush.linearGradient(
+        colors = listOf(base, highlight, base),
+        start = Offset(shift * 600f - 180f, 0f),
+        end = Offset(shift * 600f + 180f, 220f)
+    )
+}
+
+@Composable
+fun TrackRowSkeleton(modifier: Modifier = Modifier) {
+    val shimmer = rememberShimmerBrush()
+    ClayPanel(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(26.dp)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(shimmer)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(shimmer)
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.68f)
+                        .height(14.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(shimmer)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.42f)
+                        .height(11.dp)
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(shimmer)
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(shimmer)
+            )
+        }
+    }
+}
+
+@Composable
+fun CarouselCardSkeleton(modifier: Modifier = Modifier) {
+    val shimmer = rememberShimmerBrush()
+    ClayPanel(
+        modifier = modifier.width(164.dp),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(132.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(shimmer)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.75f)
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(shimmer)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.45f)
+                    .height(11.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(shimmer)
+            )
+        }
+    }
+}
+
+@Composable
+fun StatsCardSkeleton(modifier: Modifier = Modifier) {
+    val shimmer = rememberShimmerBrush()
+    ClayPanel(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.4f)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(shimmer)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.65f)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(shimmer)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.55f)
+                    .height(12.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(shimmer)
+            )
+        }
+    }
+}
 
 @Composable
 fun AnimatedEntranceItem(
@@ -211,17 +531,13 @@ fun ClayPanel(
     content: @Composable () -> Unit
 ) {
     val colors = PiFlixTheme.colors
+    val perfTier = LocalPerformanceTier.current
+    val isLowTier = perfTier == PerformanceTier.LOW
+
     val containerColor = if (elevated) colors.cardElevated else colors.cardSurface
-    val borderBrush = remember(colors.borderHighlight, colors.borderShadow) {
-        Brush.linearGradient(
-            colors = listOf(
-                colors.borderHighlight,
-                colors.borderHighlight.copy(alpha = 0.18f),
-                colors.borderShadow
-            )
-        )
-    }
-    val baseModifier = if (elevated) {
+    val hairlineTint = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    
+    val baseModifier = if (elevated && !isLowTier) {
         modifier.shadow(
             elevation = if (colors.isDark) 7.dp else 5.dp,
             shape = shape,
@@ -231,6 +547,7 @@ fun ClayPanel(
     } else {
         modifier
     }
+
     Box(
         modifier = baseModifier
             .clip(shape)
@@ -245,7 +562,7 @@ fun ClayPanel(
                     )
                 }
             }
-            .border(width = 1.dp, brush = borderBrush, shape = shape)
+            .border(width = 1.dp, color = hairlineTint, shape = shape)
     ) {
         content()
     }
@@ -282,17 +599,17 @@ fun PiFlixThemeSwitch(
 ) {
     val colors = PiFlixTheme.colors
     val cd = stringResource(R.string.toggle_theme_cd)
-    val knobOffset by animateDpAsState(
-        targetValue = if (isDark) 26.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
-        label = "themeKnob"
+    val knobFraction by animateFloatAsState(
+        targetValue = if (isDark) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 400f),
+        label = "themeKnobFraction"
     )
     Box(
         modifier = modifier
             .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
             .semantics { contentDescription = cd }
             .testTag("theme_switch")
-            .clickable(onClick = onToggle),
+            .tactileClickable(pressedScale = 0.94f, onClick = onToggle),
         contentAlignment = Alignment.Center
     ) {
         ClayInsetBox(
@@ -320,9 +637,15 @@ fun PiFlixThemeSwitch(
                 )
                 Box(
                     modifier = Modifier
-                        .offset(x = knobOffset)
                         .align(Alignment.CenterStart)
                         .size(22.dp)
+                        .graphicsLayer {
+                            val clamped = knobFraction.coerceIn(0f, 1f)
+                            val travelStretch = sin(clamped * PI).toFloat()
+                            translationX = knobFraction * 26.dp.toPx()
+                            scaleX = 1f + 0.28f * travelStretch
+                            scaleY = 1f - 0.14f * travelStretch
+                        }
                         .shadow(4.dp, CircleShape)
                         .clip(CircleShape)
                         .background(
@@ -364,7 +687,7 @@ fun PiFlixIntroSplash(
         initialValue = -0.3f,
         targetValue = 1.3f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = LinearEasing),
+            animation = tween(1150, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "shimmerX"
@@ -372,7 +695,7 @@ fun PiFlixIntroSplash(
 
     AnimatedVisibility(
         visible = visible,
-        exit = fadeOut(tween(340))
+        exit = fadeOut(tween(200, easing = FastOutSlowInEasing))
     ) {
         Box(
             modifier = Modifier
@@ -470,11 +793,13 @@ fun TrackArtwork(
     cornerRadius: Dp = 14.dp
 ) {
     val colors = PiFlixTheme.colors
+    val context = LocalContext.current
+    val hairline = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
             .background(colors.backgroundDeep)
-            .border(1.dp, colors.borderHighlight, RoundedCornerShape(cornerRadius)),
+            .border(1.dp, hairline, RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -484,8 +809,14 @@ fun TrackArtwork(
             modifier = Modifier.size(24.dp)
         )
         if (!model.isNullOrBlank()) {
+            val request = remember(model, context) {
+                ImageRequest.Builder(context)
+                    .data(model)
+                    .crossfade(220)
+                    .build()
+            }
             AsyncImage(
-                model = model,
+                model = request,
                 imageLoader = imageLoader,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
@@ -503,11 +834,13 @@ fun CollageArtwork(
     cornerRadius: Dp = 16.dp
 ) {
     val colors = PiFlixTheme.colors
+    val context = LocalContext.current
+    val hairline = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
             .background(colors.backgroundDeep)
-            .border(1.dp, colors.borderHighlight, RoundedCornerShape(cornerRadius)),
+            .border(1.dp, hairline, RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         if (posters.isEmpty()) {
@@ -518,8 +851,14 @@ fun CollageArtwork(
                 modifier = Modifier.size(34.dp)
             )
         } else if (posters.size < 4) {
+            val request = remember(posters.first(), context) {
+                ImageRequest.Builder(context)
+                    .data(posters.first())
+                    .crossfade(220)
+                    .build()
+            }
             AsyncImage(
-                model = posters.first(),
+                model = request,
                 imageLoader = imageLoader,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
@@ -529,14 +868,18 @@ fun CollageArtwork(
             Column(modifier = Modifier.fillMaxSize()) {
                 Row(modifier = Modifier.weight(1f)) {
                     AsyncImage(
-                        model = posters[0],
+                        model = remember(posters[0], context) {
+                            ImageRequest.Builder(context).data(posters[0]).crossfade(220).build()
+                        },
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.weight(1f).fillMaxSize()
                     )
                     AsyncImage(
-                        model = posters[1],
+                        model = remember(posters[1], context) {
+                            ImageRequest.Builder(context).data(posters[1]).crossfade(220).build()
+                        },
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
@@ -545,14 +888,18 @@ fun CollageArtwork(
                 }
                 Row(modifier = Modifier.weight(1f)) {
                     AsyncImage(
-                        model = posters[2],
+                        model = remember(posters[2], context) {
+                            ImageRequest.Builder(context).data(posters[2]).crossfade(220).build()
+                        },
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.weight(1f).fillMaxSize()
                     )
                     AsyncImage(
-                        model = posters[3],
+                        model = remember(posters[3], context) {
+                            ImageRequest.Builder(context).data(posters[3]).crossfade(220).build()
+                        },
                         imageLoader = imageLoader,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
@@ -584,8 +931,8 @@ fun TrackRowItem(
         modifier = modifier
             .fillMaxWidth()
             .testTag("track_row_${track.id}")
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
+            .tactileClickable(pressedScale = 0.985f, onClick = onClick),
+        shape = RoundedCornerShape(20.dp),
         elevated = isPlayingCurrent,
         accentLeftBar = isPlayingCurrent,
         accentBarColor = colors.accentCrimson
@@ -600,7 +947,7 @@ fun TrackRowItem(
                         Color.Transparent
                     }
                 )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -625,7 +972,7 @@ fun TrackRowItem(
                 imageLoader = imageLoader,
                 contentDescription = track.title,
                 modifier = Modifier.size(48.dp),
-                cornerRadius = 11.dp
+                cornerRadius = 10.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -685,9 +1032,10 @@ fun TrackRowItem(
             }
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 42.dp, minHeight = 44.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .testTag("track_more_${track.id}")
-                    .clickable(onClick = onMoreClick),
+                    .tactileClickable(pressedScale = 0.92f, onClick = onMoreClick),
                 contentAlignment = Alignment.Center
             ) {
                 ClayInsetBox(shape = RoundedCornerShape(10.dp)) {
@@ -696,7 +1044,7 @@ fun TrackRowItem(
                         contentDescription = stringResource(R.string.track_options_cd),
                         tint = colors.textMuted,
                         modifier = Modifier
-                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                             .size(18.dp)
                     )
                 }
@@ -831,7 +1179,7 @@ private fun SheetActionItem(
             .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .testTag(tag)
-            .clickable(onClick = onClick)
+            .tactileClickable(pressedScale = 0.98f, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

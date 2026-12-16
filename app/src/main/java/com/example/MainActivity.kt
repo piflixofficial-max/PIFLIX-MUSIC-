@@ -6,6 +6,7 @@ import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import com.example.ui.navigation.PiFlixAppRoot
 
 class MainActivity : ComponentActivity() {
@@ -15,7 +16,9 @@ class MainActivity : ComponentActivity() {
         enableHighRefreshRate()
         val container = (application as PiFlixApplication).container
         setContent {
-            PiFlixAppRoot(container = container)
+            CompositionLocalProvider(LocalPerformanceTier provides container.deviceCapabilities.tier) {
+                PiFlixAppRoot(container = container)
+            }
         }
     }
 

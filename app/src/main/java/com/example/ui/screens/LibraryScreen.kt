@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -8,7 +10,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -54,6 +54,8 @@ import com.example.ui.components.CollapsingLargeEditorialTitle
 import com.example.ui.components.CollapsingTopChrome
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackRowItem
+import com.example.ui.components.TrackRowSkeleton
+import com.example.ui.components.fadingHorizontalEdges
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.LibraryFilter
@@ -149,8 +151,11 @@ fun LibraryScreen(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            val filterScrollState = rememberScrollState()
                             Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                modifier = Modifier
+                                    .fadingHorizontalEdges(filterScrollState)
+                                    .horizontalScroll(filterScrollState),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 FilterChip(
@@ -211,11 +216,16 @@ fun LibraryScreen(
 
                             AnimatedVisibility(
                                 visible = state.filter != LibraryFilter.OFFLINE,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
+                                enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) +
+                                    fadeIn(tween(180, easing = FastOutSlowInEasing)),
+                                exit = shrinkVertically(tween(130, easing = FastOutSlowInEasing)) +
+                                    fadeOut(tween(110, easing = FastOutSlowInEasing))
                             ) {
+                                val sortScrollState = rememberScrollState()
                                 Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    modifier = Modifier
+                                        .fadingHorizontalEdges(sortScrollState)
+                                        .horizontalScroll(sortScrollState),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     LibrarySort.entries.forEach { sortOption ->
@@ -253,15 +263,8 @@ fun LibraryScreen(
             }
 
             if (state.isLoading && state.tracks.isEmpty()) {
-                item(key = "lib_loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(40.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(color = colors.accentCrimson)
-                    }
+                items(6, key = { "lib_skel_$it" }) {
+                    TrackRowSkeleton()
                 }
             } else if (state.tracks.isEmpty()) {
                 item(key = "lib_empty") {

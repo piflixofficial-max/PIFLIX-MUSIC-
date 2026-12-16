@@ -4,11 +4,14 @@ import android.content.Context
 import coil.ImageLoader
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.example.DeviceCapabilities
+import com.example.DevicePerformance
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import okhttp3.Cookie
 import okhttp3.CookieJar
+import okhttp3.Dispatcher
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -58,7 +61,10 @@ sealed interface CsrfLoginOutcome {
     data class Failure(val httpCode: Int, val message: String?) : CsrfLoginOutcome
 }
 
-class NetworkModule(context: Context) {
+class NetworkModule(
+    context: Context,
+    private val capabilities: DeviceCapabilities = DevicePerformance.inspect(context)
+) {
 
     private val tokenRef = AtomicReference<String?>(null)
     private val csrfTokenRef = AtomicReference<String?>(null)
@@ -155,6 +161,12 @@ class NetworkModule(context: Context) {
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(controlledCookieJar)
         .addInterceptor(authInterceptor)
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequests = if (capabilities.isLowSpec) 8 else 24
+                maxRequestsPerHost = if (capabilities.isLowSpec) 3 else 6
+            }
+        )
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
@@ -308,15 +320,17 @@ class NetworkModule(context: Context) {
     val imageLoader: ImageLoader = ImageLoader.Builder(context)
         .okHttpClient(okHttpClient)
         .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
+        .allowRgb565(true)
+        .respectCacheHeaders(false)
         .memoryCache {
             MemoryCache.Builder(context)
-                .maxSizePercent(0.15)
+                .maxSizePercent(if (capabilities.isLowSpec) 0.10 else 0.15)
                 .build()
         }
         .diskCache {
             DiskCache.Builder()
                 .directory(context.cacheDir.resolve("poster_cache"))
-                .maxSizeBytes(64L * 1024 * 1024)
+                .maxSizeBytes(if (capabilities.isLowSpec) 32L * 1024 * 1024 else 64L * 1024 * 1024)
                 .build()
         }
         .crossfade(false)

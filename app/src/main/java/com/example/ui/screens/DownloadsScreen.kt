@@ -30,6 +30,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,8 +70,12 @@ fun DownloadsScreen(
     val condensed = rememberScrollCondenseState(listState)
     LaunchedEffect(condensed) { onScrollCondenseChange(condensed) }
 
-    val offlineTracks = libraryState.tracks.filter { it.isOfflineCached }
-    val activeDownloads = libraryState.downloads.values.filter { !it.isCompleted && !it.isFailed }
+    val offlineTracks = remember(libraryState.tracks) {
+        libraryState.tracks.filter { it.isOfflineCached }
+    }
+    val activeDownloads = remember(libraryState.downloads) {
+        libraryState.downloads.values.filter { !it.isCompleted && !it.isFailed }
+    }
 
     Column(
         modifier = Modifier

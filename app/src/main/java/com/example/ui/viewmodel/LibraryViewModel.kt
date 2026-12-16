@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -57,6 +58,7 @@ data class HomeUiState(
 data class LibraryUiState(
     val isLoading: Boolean = true,
     val searchQuery: String = "",
+    val recentSearches: List<String> = emptyList(),
     val sort: LibrarySort = LibrarySort.ADDED,
     val filter: LibraryFilter = LibraryFilter.ALL,
     val tracks: List<Track> = emptyList(),
@@ -116,6 +118,11 @@ class LibraryViewModel(
 
     init {
         observeOfflineAndDownloads()
+        viewModelScope.launch {
+            settingsDataStore.recentSearchesFlow.collect { recent ->
+                _libraryState.update { it.copy(recentSearches = recent) }
+            }
+        }
     }
 
     private fun observeOfflineAndDownloads() {
@@ -256,7 +263,16 @@ class LibraryViewModel(
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(280L)
+            if (query.isNotBlank()) {
+                settingsDataStore.addRecentSearch(query)
+            }
             refreshLibrary()
+        }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch {
+            settingsDataStore.clearRecentSearches()
         }
     }
 
@@ -406,10 +422,27 @@ class LibraryViewModel(
                 }
                 playerController.updateFavoriteStatus(trackId, isFav)
                 _toastEvents.tryEmit(if (isFav) "Added to Favorites" else "Removed from Favorites")
+                
+                val prefs = settingsDataStore.preferencesFlow.first()
+                if (isFav && prefs.autoDownloadLikedOnWifi) {
+                    val track = rawTracks.value.find { it.id == trackId }
+                    if (track != null && !track.isOfflineCached) {
+                        repository.downloadManager.enqueue(track)
+                        _toastEvents.tryEmit("Auto-downloading liked song: \"${track.title}\"")
+                    }
+                }
+
                 if (_libraryState.value.filter == LibraryFilter.LIKED) refreshLibrary()
             }.onFailure {
                 _toastEvents.tryEmit("Failed to update Favorites")
             }
+        }
+    }
+
+    fun setAutoDownloadLikedOnWifi(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.setAutoDownloadLikedOnWifi(enabled)
+            _toastEvents.tryEmit(if (enabled) "Auto-download liked songs enabled" else "Auto-download liked songs disabled")
         }
     }
 
@@ -450,6 +483,11 @@ class LibraryViewModel(
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, trackId).onSuccess {
                 _toastEvents.tryEmit("Added to playlist")
+                val track = rawTracks.value.find { it.id == trackId }
+                if (track != null && !track.isOfflineCached) {
+                    repository.downloadManager.enqueue(track)
+                    _toastEvents.tryEmit("Auto-downloading playlist track: \"${track.title}\"")
+                }
                 refreshPlaylists()
             }.onFailure { err ->
                 _toastEvents.tryEmit(err.localizedMessage ?: "Could not add track")

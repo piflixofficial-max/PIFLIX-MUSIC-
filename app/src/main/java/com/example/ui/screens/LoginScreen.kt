@@ -10,10 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +60,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.components.AnimatedEntranceItem
@@ -138,39 +135,22 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             AnimatedEntranceItem(index = 0) {
-                Image(
-                    painter = painterResource(id = R.drawable.piflix_icon_card),
-                    contentDescription = stringResource(R.string.app_name),
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                )
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            AnimatedEntranceItem(index = 1) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    PiFlixWordmark(height = 46.dp)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.login_header),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.textMuted,
-                        textAlign = TextAlign.Center
+                    Image(
+                        painter = painterResource(id = R.drawable.piflix_icon_card),
+                        contentDescription = stringResource(R.string.app_name),
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(16.dp))
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TerminalBadge(text = stringResource(R.string.brand_node_tag), accent = colors.accentCrimson)
-                        TerminalBadge(text = stringResource(R.string.brand_tagline), accent = colors.accentCopperBright)
-                    }
+                    Spacer(modifier = Modifier.height(14.dp))
+                    PiFlixWordmark(height = 46.dp)
                 }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            AnimatedEntranceItem(index = 2) {
+            AnimatedEntranceItem(index = 1) {
                 ClayPanel(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp)
@@ -182,7 +162,7 @@ fun LoginScreen(
                                 animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
                             )
                     ) {
-                        // Top accent bar matching index.html login-card before:h-1
+                        // Top accent bar
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -195,14 +175,6 @@ fun LoginScreen(
                         )
 
                         Column(modifier = Modifier.padding(24.dp)) {
-                            Text(
-                                text = stringResource(R.string.login_subtitle),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textMuted
-                            )
-
-                            Spacer(modifier = Modifier.height(18.dp))
-
                             val fieldColors = OutlinedTextFieldDefaults.colors(
                                 focusedContainerColor = colors.backgroundDeep,
                                 unfocusedContainerColor = colors.backgroundDeep,
@@ -237,7 +209,7 @@ fun LoginScreen(
                                     .testTag("login_username_input")
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
 
                             OutlinedTextField(
                                 value = password,

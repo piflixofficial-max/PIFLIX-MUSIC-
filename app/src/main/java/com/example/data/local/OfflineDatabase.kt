@@ -55,9 +55,26 @@ interface OfflineTrackDao {
     suspend fun deleteById(trackId: Int)
 }
 
-@Database(entities = [OfflineTrackEntity::class], version = 1, exportSchema = false)
+@Entity(tableName = "app_cache")
+data class AppCacheEntity(
+    @PrimaryKey val cacheKey: String,
+    val jsonPayload: String,
+    val updatedAtMs: Long
+)
+
+@Dao
+interface AppCacheDao {
+    @Query("SELECT jsonPayload FROM app_cache WHERE cacheKey = :key LIMIT 1")
+    suspend fun getCache(key: String): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCache(entity: AppCacheEntity)
+}
+
+@Database(entities = [OfflineTrackEntity::class, AppCacheEntity::class], version = 2, exportSchema = false)
 abstract class PiFlixDatabase : RoomDatabase() {
     abstract fun offlineTrackDao(): OfflineTrackDao
+    abstract fun appCacheDao(): AppCacheDao
 
     companion object {
         fun build(context: Context): PiFlixDatabase =
@@ -65,6 +82,8 @@ abstract class PiFlixDatabase : RoomDatabase() {
                 context.applicationContext,
                 PiFlixDatabase::class.java,
                 "piflix_offline_music.db"
-            ).build()
+            )
+            .fallbackToDestructiveMigration()
+            .build()
     }
 }

@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,12 +46,14 @@ import com.example.R
 import com.example.domain.model.SmartMix
 import com.example.domain.model.UserPlaylist
 import com.example.ui.components.AnimatedEntranceItem
+import com.example.ui.components.CarouselCardSkeleton
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollageArtwork
 import com.example.ui.components.CollapsingLargeEditorialTitle
 import com.example.ui.components.CollapsingTopChrome
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.rememberScrollCondenseState
+import com.example.ui.components.tactileClickable
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.PlaylistsUiState
 
@@ -219,14 +219,13 @@ fun PlaylistsScreen(
             }
 
             if (state.isLoading && state.smartMixes.isEmpty() && state.userPlaylists.isEmpty()) {
-                item(key = "pl_loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(40.dp),
-                        contentAlignment = Alignment.Center
+                items(2, key = { "pl_skel_row_$it" }) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CircularProgressIndicator(color = colors.accentCrimson)
+                        CarouselCardSkeleton(modifier = Modifier.weight(1f))
+                        CarouselCardSkeleton(modifier = Modifier.weight(1f))
                     }
                 }
             }
@@ -254,10 +253,10 @@ fun PlaylistsScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .testTag("smart_mix_card_${mix.slug}")
-                                        .clickable { onOpenSmartMix(mix) },
-                                    shape = RoundedCornerShape(18.dp)
+                                        .tactileClickable(pressedScale = 0.97f) { onOpenSmartMix(mix) },
+                                    shape = RoundedCornerShape(22.dp)
                                 ) {
-                                    Column(modifier = Modifier.padding(11.dp)) {
+                                    Column(modifier = Modifier.padding(10.dp)) {
                                         Box {
                                             CollageArtwork(
                                                 posters = mix.posterUrls,
@@ -327,10 +326,10 @@ fun PlaylistsScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("user_playlist_card_${pl.id}")
-                                    .clickable { onOpenUserPlaylist(pl) },
-                                shape = RoundedCornerShape(18.dp)
+                                    .tactileClickable(pressedScale = 0.97f) { onOpenUserPlaylist(pl) },
+                                shape = RoundedCornerShape(22.dp)
                             ) {
-                                Column(modifier = Modifier.padding(11.dp)) {
+                                Column(modifier = Modifier.padding(10.dp)) {
                                     CollageArtwork(
                                         posters = pl.posterUrls,
                                         imageLoader = imageLoader,
