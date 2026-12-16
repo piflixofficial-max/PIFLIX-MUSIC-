@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +65,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.PiFlixThemeSwitch
 import com.example.ui.components.PiFlixWordmark
@@ -106,13 +115,15 @@ fun LoginScreen(
         }
 
         if (authState is AuthUiState.Checking) {
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally
+            AnimatedEntranceItem(
+                index = 0,
+                modifier = Modifier.align(Alignment.Center)
             ) {
-                PiFlixWordmark(height = 52.dp)
-                Spacer(modifier = Modifier.height(20.dp))
-                CircularProgressIndicator(color = colors.accentCrimson)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PiFlixWordmark(height = 52.dp)
+                    Spacer(modifier = Modifier.height(20.dp))
+                    CircularProgressIndicator(color = colors.accentCrimson)
+                }
             }
             return@Box
         }
@@ -126,179 +137,199 @@ fun LoginScreen(
                 .padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Image(
-                painter = painterResource(id = R.drawable.piflix_icon_card),
-                contentDescription = stringResource(R.string.app_name),
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(16.dp))
-            )
+            AnimatedEntranceItem(index = 0) {
+                Image(
+                    painter = painterResource(id = R.drawable.piflix_icon_card),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                )
+            }
             Spacer(modifier = Modifier.height(14.dp))
-            PiFlixWordmark(height = 48.dp)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = stringResource(R.string.login_header),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textMuted,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TerminalBadge(text = stringResource(R.string.brand_node_tag), accent = colors.accentCrimson)
-                TerminalBadge(text = stringResource(R.string.brand_tagline), accent = colors.accentCopperBright)
+            AnimatedEntranceItem(index = 1) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PiFlixWordmark(height = 46.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.login_header),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TerminalBadge(text = stringResource(R.string.brand_node_tag), accent = colors.accentCrimson)
+                        TerminalBadge(text = stringResource(R.string.brand_tagline), accent = colors.accentCopperBright)
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            ClayPanel(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    // Top accent bar matching index.html login-card before:h-1
-                    Box(
+            AnimatedEntranceItem(index = 2) {
+                ClayPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp)
+                ) {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    colors = listOf(colors.accentCrimson, colors.accentCopperBright)
-                                )
+                            .animateContentSize(
+                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
                             )
-                    )
-
-                    Column(modifier = Modifier.padding(24.dp)) {
-                        Text(
-                            text = stringResource(R.string.login_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textMuted
-                        )
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        val fieldColors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.backgroundDeep,
-                            unfocusedContainerColor = colors.backgroundDeep,
-                            focusedBorderColor = colors.accentPrimary,
-                            unfocusedBorderColor = colors.borderHighlight,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            focusedLabelColor = colors.accentPrimary,
-                            unfocusedLabelColor = colors.textMuted,
-                            cursorColor = colors.accentPrimary
-                        )
-
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it },
-                            label = { Text(stringResource(R.string.username_label)) },
-                            singleLine = true,
-                            enabled = !isSubmitting,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(14.dp),
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Text,
-                                capitalization = KeyboardCapitalization.None,
-                                autoCorrectEnabled = false,
-                                imeAction = ImeAction.Next
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onNext = { focusManager.moveFocus(FocusDirection.Down) }
-                            ),
+                    ) {
+                        // Top accent bar matching index.html login-card before:h-1
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("login_username_input")
+                                .height(4.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(colors.accentCrimson, colors.accentCopperBright)
+                                    )
+                                )
                         )
 
-                        Spacer(modifier = Modifier.height(12.dp))
+                        Column(modifier = Modifier.padding(24.dp)) {
+                            Text(
+                                text = stringResource(R.string.login_subtitle),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textMuted
+                            )
 
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = { Text(stringResource(R.string.password_label)) },
-                            singleLine = true,
-                            enabled = !isSubmitting,
-                            colors = fieldColors,
-                            shape = RoundedCornerShape(14.dp),
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = { passwordVisible = !passwordVisible },
-                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                        contentDescription = stringResource(
-                                            if (passwordVisible) R.string.hide_password else R.string.show_password
-                                        ),
-                                        tint = colors.textMuted
+                            Spacer(modifier = Modifier.height(18.dp))
+
+                            val fieldColors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.backgroundDeep,
+                                unfocusedContainerColor = colors.backgroundDeep,
+                                focusedBorderColor = colors.accentPrimary,
+                                unfocusedBorderColor = colors.borderHighlight,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary,
+                                focusedLabelColor = colors.accentPrimary,
+                                unfocusedLabelColor = colors.textMuted,
+                                cursorColor = colors.accentPrimary
+                            )
+
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it },
+                                label = { Text(stringResource(R.string.username_label)) },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(14.dp),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Text,
+                                    capitalization = KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    imeAction = ImeAction.Next
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onNext = { focusManager.moveFocus(FocusDirection.Down) }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("login_username_input")
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it },
+                                label = { Text(stringResource(R.string.password_label)) },
+                                singleLine = true,
+                                enabled = !isSubmitting,
+                                colors = fieldColors,
+                                shape = RoundedCornerShape(14.dp),
+                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { passwordVisible = !passwordVisible },
+                                        modifier = Modifier.defaultMinSize(48.dp, 48.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = stringResource(
+                                                if (passwordVisible) R.string.hide_password else R.string.show_password
+                                            ),
+                                            tint = colors.textMuted
+                                        )
+                                    }
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (!isSubmitting) {
+                                            focusManager.clearFocus()
+                                            onLogin(username, password)
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("login_password_input")
+                            )
+
+                            AnimatedVisibility(
+                                visible = !errorMsg.isNullOrBlank(),
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Column {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    TerminalBadge(
+                                        text = errorMsg.orEmpty(),
+                                        accent = colors.accentCrimson,
+                                        maxLines = 4,
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (!isSubmitting) {
-                                        focusManager.clearFocus()
-                                        onLogin(username, password)
-                                    }
+                            }
+
+                            Spacer(modifier = Modifier.height(20.dp))
+
+                            Button(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onLogin(username, password)
+                                },
+                                enabled = !isSubmitting,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accentCrimson,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("login_submit_button")
+                            ) {
+                                if (isSubmitting) {
+                                    CircularProgressIndicator(
+                                        color = Color.White,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = stringResource(R.string.authenticating_btn),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.authenticate_btn),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
                                 }
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("login_password_input")
-                        )
-
-                        if (!errorMsg.isNullOrBlank()) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            TerminalBadge(
-                                text = errorMsg,
-                                accent = colors.accentCrimson,
-                                maxLines = 4,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        Button(
-                            onClick = {
-                                focusManager.clearFocus()
-                                onLogin(username, password)
-                            },
-                            enabled = !isSubmitting,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accentCrimson,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("login_submit_button")
-                        ) {
-                            if (isSubmitting) {
-                                CircularProgressIndicator(
-                                    color = Color.White,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = stringResource(R.string.authenticating_btn),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                            } else {
-                                Text(
-                                    text = stringResource(R.string.authenticate_btn),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
                             }
                         }
                     }

@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,9 +42,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import com.example.R
 import com.example.domain.model.Track
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.BottomThumbSearchBar
 import com.example.ui.components.ClayInsetBox
 import com.example.ui.components.ClayPanel
@@ -80,13 +87,15 @@ fun LibraryScreen(
         }
     }
 
+    val chipTextStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvasBg)
     ) {
         CollapsingTopChrome(
-            compactTitle = stringResource(R.string.library_title),
+            compactTitle = stringResource(R.string.module_audio_hub),
             badgeText = "${state.tracks.size} TRACKS",
             listState = listState,
             onOpenDrawer = onOpenDrawer
@@ -106,91 +115,136 @@ fun LibraryScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            item {
-                CollapsingLargeEditorialTitle(
-                    title = stringResource(R.string.library_title),
-                    trailingBadge = "${state.tracks.size} TRACKS",
-                    listState = listState
-                )
-            }
-
-            if (state.isOfflineFallback) {
-                item {
-                    TerminalBadge(
-                        text = stringResource(R.string.offline_mode_banner),
-                        accent = colors.accentCopperBright,
-                        modifier = Modifier.fillMaxWidth()
+            item(key = "lib_header") {
+                AnimatedEntranceItem(index = 0) {
+                    CollapsingLargeEditorialTitle(
+                        title = stringResource(R.string.module_audio_hub),
+                        eyebrow = stringResource(R.string.module_audio_hub_sub).uppercase(),
+                        trailingBadge = "${state.tracks.size} TRACKS",
+                        listState = listState
                     )
                 }
             }
 
-            // Recessed filter & sort clay strip
-            item {
-                ClayInsetBox(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilterChip(
-                                selected = state.filter == LibraryFilter.ALL,
-                                onClick = { onFilterChange(LibraryFilter.ALL) },
-                                label = { Text(stringResource(R.string.filter_all_tracks), style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = colors.accentCrimson,
-                                    selectedLabelColor = Color.White
-                                ),
-                                modifier = Modifier.testTag("library_filter_all")
-                            )
-                            FilterChip(
-                                selected = state.filter == LibraryFilter.LIKED,
-                                onClick = { onFilterChange(LibraryFilter.LIKED) },
-                                label = { Text(stringResource(R.string.filter_liked), style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = colors.accentCrimson,
-                                    selectedLabelColor = Color.White
-                                ),
-                                modifier = Modifier.testTag("library_filter_liked")
-                            )
-                            FilterChip(
-                                selected = state.filter == LibraryFilter.OFFLINE,
-                                onClick = { onFilterChange(LibraryFilter.OFFLINE) },
-                                label = { Text("${stringResource(R.string.filter_offline)} (${state.offlineIds.size})", style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = colors.accentGreen,
-                                    selectedLabelColor = Color.White
-                                ),
-                                modifier = Modifier.testTag("library_filter_offline")
-                            )
-                        }
+            if (state.isOfflineFallback) {
+                item(key = "lib_offline_banner") {
+                    AnimatedEntranceItem(index = 1) {
+                        TerminalBadge(
+                            text = stringResource(R.string.offline_mode_banner),
+                            accent = colors.accentCopperBright,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
 
-                        if (state.filter != LibraryFilter.OFFLINE) {
+            // Recessed filter & sort clay strip
+            item(key = "lib_filters") {
+                AnimatedEntranceItem(index = 1) {
+                    ClayInsetBox(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                LibrarySort.entries.forEach { sortOption ->
-                                    FilterChip(
-                                        selected = state.sort == sortOption,
-                                        onClick = { onSortChange(sortOption) },
-                                        label = {
-                                            Text(
-                                                text = sortOption.label,
-                                                style = MaterialTheme.typography.labelSmall
-                                            )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = colors.accentPrimary,
-                                            selectedLabelColor = Color.White
-                                        ),
-                                        modifier = Modifier.testTag("library_sort_${sortOption.apiValue}")
-                                    )
+                                FilterChip(
+                                    selected = state.filter == LibraryFilter.ALL,
+                                    onClick = { onFilterChange(LibraryFilter.ALL) },
+                                    label = { Text(stringResource(R.string.filter_all_tracks), style = chipTextStyle, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = colors.cardSurface,
+                                        labelColor = colors.textMuted,
+                                        selectedContainerColor = colors.accentCrimson,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = state.filter == LibraryFilter.ALL,
+                                        borderColor = colors.borderHighlight,
+                                        selectedBorderColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier.testTag("library_filter_all")
+                                )
+                                FilterChip(
+                                    selected = state.filter == LibraryFilter.LIKED,
+                                    onClick = { onFilterChange(LibraryFilter.LIKED) },
+                                    label = { Text(stringResource(R.string.filter_liked), style = chipTextStyle, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = colors.cardSurface,
+                                        labelColor = colors.textMuted,
+                                        selectedContainerColor = colors.accentCrimson,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = state.filter == LibraryFilter.LIKED,
+                                        borderColor = colors.borderHighlight,
+                                        selectedBorderColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier.testTag("library_filter_liked")
+                                )
+                                FilterChip(
+                                    selected = state.filter == LibraryFilter.OFFLINE,
+                                    onClick = { onFilterChange(LibraryFilter.OFFLINE) },
+                                    label = { Text("${stringResource(R.string.filter_offline)} (${state.offlineIds.size})", style = chipTextStyle, maxLines = 1) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        containerColor = colors.cardSurface,
+                                        labelColor = colors.textMuted,
+                                        selectedContainerColor = colors.accentGreen,
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = state.filter == LibraryFilter.OFFLINE,
+                                        borderColor = colors.borderHighlight,
+                                        selectedBorderColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier.testTag("library_filter_offline")
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = state.filter != LibraryFilter.OFFLINE,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    LibrarySort.entries.forEach { sortOption ->
+                                        val selected = state.sort == sortOption
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSortChange(sortOption) },
+                                            label = {
+                                                Text(
+                                                    text = sortOption.label,
+                                                    style = chipTextStyle,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = colors.cardSurface,
+                                                labelColor = colors.textMuted,
+                                                selectedContainerColor = colors.accentCopper,
+                                                selectedLabelColor = Color.White
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = colors.borderHighlight,
+                                                selectedBorderColor = Color.Transparent
+                                            ),
+                                            modifier = Modifier.testTag("library_sort_${sortOption.apiValue}")
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -199,55 +253,65 @@ fun LibraryScreen(
             }
 
             if (state.isLoading && state.tracks.isEmpty()) {
-                item {
+                item(key = "lib_loading") {
                     Box(
-                        modifier = Modifier.fillMaxWidth().padding(40.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(40.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         CircularProgressIndicator(color = colors.accentCrimson)
                     }
                 }
             } else if (state.tracks.isEmpty()) {
-                item {
-                    ClayPanel(modifier = Modifier.fillMaxWidth()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(32.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.LibraryMusic,
-                                contentDescription = null,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(44.dp)
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = stringResource(R.string.empty_library_title),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary
-                            )
-                            Text(
-                                text = stringResource(R.string.empty_library_sub),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textMuted
-                            )
+                item(key = "lib_empty") {
+                    AnimatedEntranceItem(index = 2) {
+                        ClayPanel(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(32.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.LibraryMusic,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Spacer(modifier = Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.empty_library_title),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = stringResource(R.string.empty_library_sub),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textMuted
+                                )
+                            }
                         }
                     }
                 }
             } else {
                 itemsIndexed(state.tracks, key = { _, t -> t.id }) { idx, track ->
-                    TrackRowItem(
-                        index = idx,
-                        track = track,
-                        isPlayingCurrent = track.id == currentTrackId,
-                        isFavorite = track.id in state.favoriteIds,
-                        downloadProgress = state.downloads[track.id],
-                        imageLoader = imageLoader,
-                        onClick = { onPlayTrack(track) },
-                        onMoreClick = { onMoreOptions(track) }
-                    )
+                    AnimatedEntranceItem(
+                        index = idx.coerceAtMost(6),
+                        modifier = Modifier.animateItem()
+                    ) {
+                        TrackRowItem(
+                            index = idx,
+                            track = track,
+                            isPlayingCurrent = track.id == currentTrackId,
+                            isFavorite = track.id in state.favoriteIds,
+                            downloadProgress = state.downloads[track.id],
+                            imageLoader = imageLoader,
+                            onClick = { onPlayTrack(track) },
+                            onMoreClick = { onMoreOptions(track) }
+                        )
+                    }
                 }
             }
         }

@@ -52,6 +52,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
@@ -172,6 +173,7 @@ fun CollapsingTopChrome(
     onOpenDrawer: () -> Unit,
     modifier: Modifier = Modifier,
     badgeText: String? = null,
+    onBack: (() -> Unit)? = null,
     trailingActions: @Composable RowScope.() -> Unit = {}
 ) {
     val colors = PiFlixTheme.colors
@@ -189,32 +191,47 @@ fun CollapsingTopChrome(
         label = "collapseHeader"
     )
 
-    val bgAlpha = smoothFraction * 0.94f
-    val borderColor = colors.borderHighlight.copy(alpha = smoothFraction * 0.85f)
+    val bgAlpha = smoothFraction * 0.96f
+    val borderColor = colors.borderHighlight.copy(alpha = smoothFraction * 0.75f)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(colors.canvasBg.copy(alpha = bgAlpha))
+            .background(colors.panelSurface.copy(alpha = bgAlpha))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(52.dp)
                 .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(
-                onClick = onOpenDrawer,
-                modifier = Modifier
-                    .defaultMinSize(48.dp, 48.dp)
-                    .testTag("drawer_menu_btn")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Menu,
-                    contentDescription = stringResource(R.string.menu_open_cd),
-                    tint = colors.textPrimary
-                )
+            if (onBack != null) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .defaultMinSize(48.dp, 48.dp)
+                        .testTag("top_back_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.back_cd),
+                        tint = colors.textPrimary
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = onOpenDrawer,
+                    modifier = Modifier
+                        .defaultMinSize(48.dp, 48.dp)
+                        .testTag("drawer_menu_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Menu,
+                        contentDescription = stringResource(R.string.menu_open_cd),
+                        tint = colors.textPrimary
+                    )
+                }
             }
 
             Row(
@@ -226,11 +243,11 @@ fun CollapsingTopChrome(
                         translationY = (1f - smoothFraction) * 10f
                     },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = compactTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -275,45 +292,46 @@ fun CollapsingLargeEditorialTitle(
             }
         }
     }
-    val scale = 1f - (collapseFraction * 0.08f)
-    val alpha = 1f - (collapseFraction * 0.72f)
+    val scale = 1f - (collapseFraction * 0.06f)
+    val alpha = 1f - (collapseFraction * 0.70f)
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                this.alpha = alpha
-            }
-    ) {
-        if (!eyebrow.isNullOrBlank()) {
-            Text(
-                text = eyebrow,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.accentPrimary
-            )
-            Spacer(Modifier.height(2.dp))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    AnimatedEntranceItem(index = 0) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    this.alpha = alpha
+                }
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.displaySmall.copy(
-                    fontSize = 30.sp,
-                    fontWeight = FontWeight.ExtraBold
-                ),
-                color = colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            if (!trailingBadge.isNullOrBlank()) {
-                Spacer(Modifier.width(8.dp))
-                TerminalBadge(text = trailingBadge, accent = badgeAccent)
+            if (!eyebrow.isNullOrBlank()) {
+                Text(
+                    text = eyebrow,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.accentCopperBright
+                )
+                Spacer(Modifier.height(3.dp))
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (!trailingBadge.isNullOrBlank()) {
+                    Spacer(Modifier.width(10.dp))
+                    TerminalBadge(text = trailingBadge, accent = badgeAccent)
+                }
             }
         }
     }
@@ -476,7 +494,7 @@ fun FloatingPillNavigationBar(
                     )
                 ),
             shape = RoundedCornerShape(30.dp),
-            color = colors.panelSurface.copy(alpha = if (colors.isDark) 0.96f else 0.97f),
+            color = if (colors.isDark) colors.panelSurface.copy(alpha = 0.97f) else colors.cardElevated.copy(alpha = 0.98f),
             border = BorderStroke(1.dp, colors.borderHighlight)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -641,8 +659,8 @@ fun FloatingPillNavigationBar(
                                     Text(
                                         text = tab.label,
                                         style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 10.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         ),
                                         color = tint,
                                         maxLines = 1,
@@ -711,7 +729,7 @@ fun BottomThumbSearchBar(
                 spotColor = colors.borderShadow
             ),
         shape = RoundedCornerShape(22.dp),
-        color = colors.panelSurface.copy(alpha = 0.96f),
+        color = if (colors.isDark) colors.panelSurface.copy(alpha = 0.97f) else colors.cardElevated.copy(alpha = 0.98f),
         border = BorderStroke(1.dp, colors.borderHighlight)
     ) {
         Row(
@@ -734,6 +752,7 @@ fun BottomThumbSearchBar(
                     Text(
                         text = placeholder,
                         style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textMuted,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -767,7 +786,8 @@ fun BottomThumbSearchBar(
                     focusedBorderColor = Color.Transparent,
                     unfocusedBorderColor = Color.Transparent,
                     focusedTextColor = colors.textPrimary,
-                    unfocusedTextColor = colors.textPrimary
+                    unfocusedTextColor = colors.textPrimary,
+                    cursorColor = colors.accentCrimson
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -1041,12 +1061,15 @@ fun SwipeBackAnywhereContainer(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val widthPx = with(density) { maxWidth.toPx().coerceAtLeast(300f) }
         val progress = (dragOffsetX.value / widthPx).coerceIn(0f, 1f)
+        val dimStrength = (dragOffsetX.value / 36f).coerceIn(0f, 1f) * (1f - progress) * 0.28f
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = (1f - progress) * 0.28f))
-        )
+        if (dimStrength > 0.005f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = dimStrength))
+            )
+        }
 
         Box(
             modifier = Modifier

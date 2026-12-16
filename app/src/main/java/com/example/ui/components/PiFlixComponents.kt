@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -17,6 +18,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +48,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistPlay
@@ -59,7 +63,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,6 +77,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -88,6 +95,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.domain.model.DownloadProgress
 import com.example.domain.model.Track
+import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PiFlixTheme
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -100,6 +108,87 @@ fun formatDuration(seconds: Double): String {
 }
 
 fun formatDurationMs(ms: Long): String = formatDuration(ms / 1000.0)
+
+@Composable
+fun AnimatedEntranceItem(
+    index: Int = 0,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (index > 0) delay((index.coerceAtMost(7) * 32L))
+        visible = true
+    }
+    val alpha by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "entranceAlpha"
+    )
+    val offsetY by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (visible) 0f else 18f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "entranceOffsetY"
+    )
+    Box(
+        modifier = modifier.graphicsLayer {
+            this.alpha = alpha
+            this.translationY = offsetY
+        }
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun AnimatedEqualizerBars(
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val transition = rememberInfiniteTransition(label = "eqBars")
+    val bar1 by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(420, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "eq1"
+    )
+    val bar2 by transition.animateFloat(
+        initialValue = 0.9f,
+        targetValue = 0.3f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(520, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "eq2"
+    )
+    val bar3 by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0.95f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(380, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "eq3"
+    )
+    Row(
+        modifier = modifier.height(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        verticalAlignment = Alignment.Bottom
+    ) {
+        listOf(bar1, bar2, bar3).forEach { level ->
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height((14f * level).dp.coerceAtLeast(4.dp))
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+    }
+}
 
 @Composable
 fun PiFlixWordmark(
@@ -128,12 +217,20 @@ fun ClayPanel(
     val colors = PiFlixTheme.colors
     val containerColor = if (elevated) colors.cardElevated else colors.cardSurface
     val borderBrush = Brush.linearGradient(
-        colors = listOf(colors.borderHighlight, colors.borderShadow)
+        colors = listOf(
+            colors.borderHighlight,
+            colors.borderHighlight.copy(alpha = 0.18f),
+            colors.borderShadow
+        )
     )
     Box(
         modifier = modifier
             .shadow(
-                elevation = if (colors.isDark) 10.dp else 8.dp,
+                elevation = if (elevated) {
+                    if (colors.isDark) 14.dp else 11.dp
+                } else {
+                    if (colors.isDark) 9.dp else 7.dp
+                },
                 shape = shape,
                 ambientColor = colors.borderShadow,
                 spotColor = colors.borderShadow
@@ -145,7 +242,7 @@ fun ClayPanel(
         if (accentLeftBar) {
             Box(
                 modifier = Modifier
-                    .width(4.dp)
+                    .width(3.5.dp)
                     .matchParentSize()
                     .align(Alignment.CenterStart)
                     .background(accentBarColor)
@@ -163,7 +260,10 @@ fun ClayInsetBox(
 ) {
     val colors = PiFlixTheme.colors
     val insetBorder = Brush.linearGradient(
-        colors = listOf(colors.borderShadow.copy(alpha = 0.65f), colors.borderHighlight)
+        colors = listOf(
+            colors.borderShadow.copy(alpha = 0.55f),
+            colors.borderHighlight.copy(alpha = 0.50f)
+        )
     )
     Box(
         modifier = modifier
@@ -202,35 +302,40 @@ fun PiFlixThemeSwitch(
                 .height(30.dp),
             shape = CircleShape
         ) {
-            Box(modifier = Modifier.fillMaxSize().padding(horizontal = 7.dp)) {
+            Box(modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
                 Text(
                     text = "☼",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (!isDark) colors.accentCrimson else colors.textDim,
-                    modifier = Modifier.align(Alignment.CenterStart)
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 4.dp)
                 )
                 Text(
                     text = "☾",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isDark) colors.accentCopperBright else colors.textDim,
-                    modifier = Modifier.align(Alignment.CenterEnd)
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp)
                 )
                 Box(
                     modifier = Modifier
-                        .offset(x = knobOffset - 3.dp)
+                        .offset(x = knobOffset)
                         .align(Alignment.CenterStart)
                         .size(22.dp)
                         .shadow(4.dp, CircleShape)
                         .clip(CircleShape)
                         .background(
                             Brush.linearGradient(
-                                colors = listOf(
-                                    colors.accentCopperBright,
-                                    if (isDark) colors.accentCopper else colors.accentCrimson
-                                )
+                                colors = if (isDark) {
+                                    listOf(colors.accentCopperBright, colors.accentCopper)
+                                } else {
+                                    listOf(colors.accentCrimson, colors.accentCopper)
+                                }
                             )
                         )
-                        .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                 )
             }
         }
@@ -338,18 +443,18 @@ fun TerminalBadge(
     filled: Boolean = false,
     maxLines: Int = 1
 ) {
-    val bg = if (filled) accent else accent.copy(alpha = 0.14f)
+    val bg = if (filled) accent else accent.copy(alpha = 0.13f)
     val fg = if (filled) Color.White else accent
     Surface(
         modifier = modifier,
         color = bg,
         shape = RoundedCornerShape(8.dp),
-        border = if (filled) null else BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+        border = if (filled) null else BorderStroke(1.dp, accent.copy(alpha = 0.38f))
     ) {
         Text(
             text = text,
             color = fg,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -473,64 +578,97 @@ fun TrackRowItem(
     modifier: Modifier = Modifier
 ) {
     val colors = PiFlixTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPressed) 0.985f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+        label = "trackRowScale"
+    )
+    val titleColor by animateColorAsState(
+        targetValue = colors.textPrimary,
+        animationSpec = tween(220),
+        label = "trackTitleColor"
+    )
+    val artistColor by animateColorAsState(
+        targetValue = if (isPlayingCurrent) colors.accentCopperBright else colors.textMuted,
+        animationSpec = tween(220),
+        label = "trackArtistColor"
+    )
+
     ClayPanel(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
             .testTag("track_row_${track.id}")
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            ),
+        shape = RoundedCornerShape(16.dp),
         elevated = isPlayingCurrent,
         accentLeftBar = isPlayingCurrent,
-        accentBarColor = colors.accentPrimary
+        accentBarColor = colors.accentCrimson
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    if (isPlayingCurrent) {
+                        colors.accentCrimson.copy(alpha = if (colors.isDark) 0.10f else 0.06f)
+                    } else {
+                        Color.Transparent
+                    }
+                )
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = String.format(Locale.US, "%02d", index + 1),
-                style = MaterialTheme.typography.labelLarge,
-                color = if (isPlayingCurrent) colors.accentCopperBright else colors.accentCrimson,
-                modifier = Modifier.width(28.dp)
-            )
+            Box(
+                modifier = Modifier.width(26.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (isPlayingCurrent) {
+                    AnimatedEqualizerBars(color = colors.accentCrimson)
+                } else {
+                    Text(
+                        text = String.format(Locale.US, "%02d", index + 1),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = MonoFontFamily,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = colors.textMuted
+                    )
+                }
+            }
             TrackArtwork(
                 model = track.artworkModel,
                 imageLoader = imageLoader,
                 contentDescription = track.title,
                 modifier = Modifier.size(48.dp),
-                cornerRadius = 10.dp
+                cornerRadius = 11.dp
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (isPlayingCurrent) {
-                        Icon(
-                            imageVector = Icons.Default.GraphicEq,
-                            contentDescription = null,
-                            tint = colors.accentCopperBright,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                    }
-                    Text(
-                        text = track.title.uppercase(Locale.US),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = if (isPlayingCurrent) colors.accentCopperBright else colors.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Spacer(modifier = Modifier.height(2.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = track.artist,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isPlayingCurrent) colors.accentCopperBright else colors.accentCrimson.copy(alpha = 0.9f),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                        color = artistColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -538,24 +676,26 @@ fun TrackRowItem(
                     if (track.durationSec > 0.0) {
                         Text(
                             text = " · ${formatDuration(track.durationSec)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.textMuted
+                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                            color = colors.textDim,
+                            maxLines = 1
                         )
                     }
                 }
             }
+            Spacer(modifier = Modifier.width(6.dp))
             if (isFavorite) {
                 Icon(
                     imageVector = Icons.Default.Favorite,
                     contentDescription = null,
                     tint = colors.accentCrimson,
-                    modifier = Modifier.padding(horizontal = 4.dp).size(15.dp)
+                    modifier = Modifier.padding(end = 4.dp).size(15.dp)
                 )
             }
             if (downloadProgress != null && !downloadProgress.isCompleted && !downloadProgress.isFailed) {
                 CircularProgressIndicator(
                     progress = { downloadProgress.progress },
-                    modifier = Modifier.padding(horizontal = 6.dp).size(18.dp),
+                    modifier = Modifier.padding(end = 4.dp).size(17.dp),
                     strokeWidth = 2.dp,
                     color = colors.accentGreen
                 )
@@ -564,24 +704,24 @@ fun TrackRowItem(
                     imageVector = Icons.Default.CheckCircle,
                     contentDescription = "Saved offline",
                     tint = colors.accentGreen,
-                    modifier = Modifier.padding(horizontal = 4.dp).size(15.dp)
+                    modifier = Modifier.padding(end = 4.dp).size(15.dp)
                 )
             }
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .defaultMinSize(minWidth = 42.dp, minHeight = 44.dp)
                     .testTag("track_more_${track.id}")
                     .clickable(onClick = onMoreClick),
                 contentAlignment = Alignment.Center
             ) {
-                ClayInsetBox(
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = "[+]",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.textPrimary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                ClayInsetBox(shape = RoundedCornerShape(10.dp)) {
+                    Icon(
+                        imageVector = Icons.Default.MoreHoriz,
+                        contentDescription = stringResource(R.string.track_options_cd),
+                        tint = colors.textMuted,
+                        modifier = Modifier
+                            .padding(horizontal = 7.dp, vertical = 5.dp)
+                            .size(18.dp)
                     )
                 }
             }

@@ -1,5 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +30,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -34,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -46,24 +56,27 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import com.example.R
 import com.example.data.remote.PiFlixConfig
 import com.example.domain.model.Track
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.ClayInsetBox
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollapsingLargeEditorialTitle
 import com.example.ui.components.CollapsingTopChrome
+import com.example.ui.components.SwipeBackAnywhereContainer
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.rememberScrollCondenseState
+import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.StatsPeriod
 import com.example.ui.viewmodel.StatsUiState
@@ -80,6 +93,7 @@ fun PartyAndStatsScreen(
     bottomContentPadding: PaddingValues,
     requestedTab: Int? = null,
     onConsumeRequestedTab: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
     onOpenDrawer: () -> Unit = {},
     onScrollCondenseChange: (Boolean) -> Unit = {},
     onSelectStatsPeriod: (StatsPeriod) -> Unit,
@@ -100,49 +114,45 @@ fun PartyAndStatsScreen(
         }
     }
 
-    val listState = rememberLazyListState()
-    val condensed = rememberScrollCondenseState(listState)
+    val statsListState = rememberLazyListState()
+    val partyListState = rememberLazyListState()
+    val activeListState = if (selectedTab == 0) statsListState else partyListState
+    val condensed = rememberScrollCondenseState(activeListState)
     LaunchedEffect(condensed) { onScrollCondenseChange(condensed) }
 
-    val screenTitle = if (selectedTab == 0) "./my_stats" else "LISTEN_PARTY // SYNC"
+    val screenTitle = if (selectedTab == 0) stringResource(R.string.module_stats) else stringResource(R.string.module_party)
+    val inputColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.backgroundDeep,
+        unfocusedContainerColor = colors.backgroundDeep,
+        focusedBorderColor = colors.accentCrimson,
+        unfocusedBorderColor = colors.borderHighlight,
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        cursorColor = colors.accentCrimson
+    )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvasBg)
+    SwipeBackAnywhereContainer(
+        onBack = { onBack?.invoke() },
+        enabled = onBack != null
     ) {
-        CollapsingTopChrome(
-            compactTitle = screenTitle,
-            badgeText = partyState.activeParty?.code,
-            listState = listState,
-            onOpenDrawer = onOpenDrawer
-        )
-
-        LazyColumn(
-            state = listState,
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(colors.canvasBg),
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 6.dp,
-                bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxSize()
+                .background(colors.canvasBg)
         ) {
-            item {
-                CollapsingLargeEditorialTitle(
-                    title = screenTitle,
-                    trailingBadge = partyState.activeParty?.code,
-                    badgeAccent = colors.accentGreen,
-                    listState = listState
-                )
-            }
+            CollapsingTopChrome(
+                compactTitle = screenTitle,
+                badgeText = partyState.activeParty?.code,
+                listState = activeListState,
+                onBack = onBack,
+                onOpenDrawer = onOpenDrawer
+            )
 
-        item {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+            ) {
                 SegmentedButton(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -155,7 +165,11 @@ fun PartyAndStatsScreen(
                     ),
                     modifier = Modifier.testTag("segment_stats_btn")
                 ) {
-                    Text(stringResource(R.string.segment_stats), style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = stringResource(R.string.segment_stats),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
+                    )
                 }
                 SegmentedButton(
                     selected = selectedTab == 1,
@@ -169,369 +183,529 @@ fun PartyAndStatsScreen(
                     ),
                     modifier = Modifier.testTag("segment_party_btn")
                 ) {
-                    Text(stringResource(R.string.segment_party), style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-
-        if (selectedTab == 0) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatsPeriod.entries.forEach { period ->
-                        FilterChip(
-                            selected = statsState.period == period,
-                            onClick = { onSelectStatsPeriod(period) },
-                            label = { Text(period.label, style = MaterialTheme.typography.labelSmall) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = colors.accentPrimary,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("stats_period_${period.apiValue}")
-                        )
-                    }
+                    Text(
+                        text = stringResource(R.string.segment_party),
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
+                    )
                 }
             }
 
-            if (statsState.isLoading) {
-                item {
-                    Box(modifier = Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = colors.accentCrimson)
-                    }
-                }
-            } else {
-                val stats = statsState.stats
-                if (stats != null) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            StatMetricCard(
-                                label = stringResource(R.string.stat_total_plays),
-                                value = stats.totalPlays.toString(),
-                                accent = colors.accentCrimson,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatMetricCard(
-                                label = stringResource(R.string.stat_unique_songs),
-                                value = stats.uniqueSongs.toString(),
-                                accent = colors.accentCopperBright,
-                                modifier = Modifier.weight(1f)
-                            )
-                            StatMetricCard(
-                                label = stringResource(R.string.stat_minutes),
-                                value = stats.minutes.toString(),
-                                accent = colors.accentGreen,
-                                modifier = Modifier.weight(1f)
-                            )
+            AnimatedContent(
+                targetState = selectedTab,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    (slideInHorizontally(tween(240)) { w -> if (forward) w / 4 else -w / 4 } +
+                        fadeIn(tween(220))) togetherWith
+                        (slideOutHorizontally(tween(200)) { w -> if (forward) -w / 6 else w / 6 } +
+                            fadeOut(tween(180)))
+                },
+                label = "partyStatsTab"
+            ) { tab ->
+                if (tab == 0) {
+                    LazyColumn(
+                        state = statsListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(colors.canvasBg),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        item(key = "stats_hdr") {
+                            AnimatedEntranceItem(index = 0) {
+                                CollapsingLargeEditorialTitle(
+                                    title = stringResource(R.string.module_stats),
+                                    eyebrow = "LISTENING ANALYTICS",
+                                    trailingBadge = partyState.activeParty?.code,
+                                    badgeAccent = colors.accentGreen,
+                                    listState = statsListState
+                                )
+                            }
                         }
-                    }
 
-                    item {
-                        Text(
-                            text = stringResource(R.string.top_songs_header),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.accentCrimson
-                        )
-                    }
-                    itemsIndexed(stats.songs, key = { _, s -> s.id }) { idx, song ->
-                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = String.format(Locale.US, "%02d", idx + 1),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.accentCrimson,
-                                    modifier = Modifier.width(30.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = song.title.uppercase(Locale.US),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = song.artist ?: "Unknown Artist",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.accentCrimson.copy(alpha = 0.9f),
-                                        maxLines = 1
-                                    )
-                                }
-                                TerminalBadge(text = "${song.plays} PLAYS", accent = colors.accentCopperBright)
-                            }
-                        }
-                    }
-
-                    item {
-                        Text(
-                            text = stringResource(R.string.top_artists_header),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.accentCopperBright
-                        )
-                    }
-                    itemsIndexed(stats.artists, key = { idx, a -> "${a.artist}_$idx" }) { idx, art ->
-                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = String.format(Locale.US, "%02d", idx + 1),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = colors.accentCopperBright,
-                                    modifier = Modifier.width(30.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = (art.artist ?: "Unknown Artist").uppercase(Locale.US),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = colors.textPrimary,
-                                        maxLines = 1
-                                    )
-                                    Text(
-                                        text = "${art.songs} unique tracks",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.textMuted
-                                    )
-                                }
-                                TerminalBadge(text = "${art.plays} PLAYS", accent = colors.accentCrimson)
-                            }
-                        }
-                    }
-                }
-            }
-        } else {
-            val active = partyState.activeParty
-            if (active == null) {
-                item {
-                    ClayPanel(modifier = Modifier.fillMaxWidth(), accentLeftBar = true) {
-                        Column(modifier = Modifier.padding(20.dp)) {
-                            Icon(
-                                imageVector = Icons.Default.Groups,
-                                contentDescription = null,
-                                tint = colors.accentCrimson,
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = stringResource(R.string.party_empty_title),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = colors.textPrimary
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.party_empty_sub),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textMuted
-                            )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(
-                                onClick = { currentTrack?.let(onHostFromCurrentTrack) },
-                                enabled = currentTrack != null && !partyState.isBusy,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accentCrimson,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("party_host_btn")
-                            ) {
-                                Text(
-                                    text = if (currentTrack != null) {
-                                        "${stringResource(R.string.party_create_btn)} (${currentTrack.title})"
-                                    } else {
-                                        "Play a track first to Host Party"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = partyState.joinCodeInput,
-                                    onValueChange = onJoinCodeChange,
-                                    placeholder = { Text(stringResource(R.string.party_code_hint)) },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("party_join_code_input")
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Button(
-                                    onClick = onJoinParty,
-                                    enabled = !partyState.isBusy,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.accentPrimary,
-                                        contentColor = Color.White
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 52.dp)
-                                        .testTag("party_join_btn")
-                                ) {
-                                    Text(stringResource(R.string.party_join_btn), style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                            if (!partyState.errorMessage.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                TerminalBadge(text = partyState.errorMessage, accent = colors.accentCrimson)
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Active Watch Party Room
-                item {
-                    ClayPanel(modifier = Modifier.fillMaxWidth(), accentLeftBar = true) {
-                        Column(modifier = Modifier.padding(18.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "ROOM ${active.code}",
-                                        style = MaterialTheme.typography.headlineMedium,
-                                        color = colors.accentCrimson
-                                    )
-                                    Text(
-                                        text = partyState.syncStatus ?: "Host: ${active.hostName}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.accentGreen
-                                    )
-                                }
-                                Button(
-                                    onClick = onLeaveParty,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.cardElevated,
-                                        contentColor = colors.accentCrimson
-                                    ),
-                                    modifier = Modifier.testTag("party_leave_btn")
-                                ) {
-                                    Text(stringResource(R.string.party_leave_btn), style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(10.dp))
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                active.members.forEach { member ->
-                                    TerminalBadge(
-                                        text = if (member.isHost) "${member.username} [HOST]" else member.username,
-                                        accent = if (member.isHost) colors.accentCrimson else colors.accentCopperBright
-                                    )
-                                }
-                            }
-                            active.track?.let { t ->
-                                Spacer(modifier = Modifier.height(14.dp))
-                                ClayInsetBox(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                                    Row(
-                                        modifier = Modifier.padding(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        TrackArtwork(
-                                            model = PiFlixConfig.resolveUrl(t.poster),
-                                            imageLoader = imageLoader,
-                                            contentDescription = t.title,
-                                            modifier = Modifier.size(48.dp)
+                        item(key = "stats_period") {
+                            AnimatedEntranceItem(index = 1) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    StatsPeriod.entries.forEach { period ->
+                                        val selected = statsState.period == period
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { onSelectStatsPeriod(period) },
+                                            label = {
+                                                Text(
+                                                    text = period.label,
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                containerColor = colors.cardSurface,
+                                                labelColor = colors.textMuted,
+                                                selectedContainerColor = colors.accentCopper,
+                                                selectedLabelColor = Color.White
+                                            ),
+                                            border = FilterChipDefaults.filterChipBorder(
+                                                enabled = true,
+                                                selected = selected,
+                                                borderColor = colors.borderHighlight,
+                                                selectedBorderColor = Color.Transparent
+                                            ),
+                                            modifier = Modifier.testTag("stats_period_${period.apiValue}")
                                         )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
-                                            Text(
-                                                text = t.title.uppercase(Locale.US),
-                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = colors.textPrimary
+                                    }
+                                }
+                            }
+                        }
+
+                        if (statsState.isLoading) {
+                            item(key = "stats_loading") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(40.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(color = colors.accentCrimson)
+                                }
+                            }
+                        } else {
+                            val stats = statsState.stats
+                            if (stats != null) {
+                                item(key = "stats_metrics") {
+                                    AnimatedEntranceItem(index = 2) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            StatMetricCard(
+                                                label = stringResource(R.string.stat_total_plays),
+                                                value = stats.totalPlays.toString(),
+                                                accent = colors.accentCrimson,
+                                                modifier = Modifier.weight(1f)
                                             )
-                                            Text(
-                                                text = t.artist.orEmpty(),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = colors.accentCrimson
+                                            StatMetricCard(
+                                                label = stringResource(R.string.stat_unique_songs),
+                                                value = stats.uniqueSongs.toString(),
+                                                accent = colors.accentCopperBright,
+                                                modifier = Modifier.weight(1f)
                                             )
+                                            StatMetricCard(
+                                                label = stringResource(R.string.stat_minutes),
+                                                value = stats.minutes.toString(),
+                                                accent = colors.accentGreen,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                item(key = "stats_top_songs_hdr") {
+                                    AnimatedEntranceItem(index = 3) {
+                                        Text(
+                                            text = stringResource(R.string.top_songs_header),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = colors.accentCrimson
+                                        )
+                                    }
+                                }
+                                itemsIndexed(stats.songs, key = { _, s -> "song_${s.id}" }) { idx, song ->
+                                    AnimatedEntranceItem(
+                                        index = idx.coerceAtMost(6),
+                                        modifier = Modifier.animateItem()
+                                    ) {
+                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = String.format(Locale.US, "%02d", idx + 1),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = MonoFontFamily,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    color = colors.accentCrimson,
+                                                    modifier = Modifier.width(30.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = song.title,
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = colors.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = song.artist ?: "Unknown Artist",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colors.textMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                TerminalBadge(text = "${song.plays} PLAYS", accent = colors.accentCopperBright)
+                                            }
+                                        }
+                                    }
+                                }
+
+                                item(key = "stats_top_artists_hdr") {
+                                    AnimatedEntranceItem(index = 4) {
+                                        Text(
+                                            text = stringResource(R.string.top_artists_header),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = colors.accentCopperBright
+                                        )
+                                    }
+                                }
+                                itemsIndexed(stats.artists, key = { idx, a -> "art_${a.artist}_$idx" }) { idx, art ->
+                                    AnimatedEntranceItem(
+                                        index = idx.coerceAtMost(6),
+                                        modifier = Modifier.animateItem()
+                                    ) {
+                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                                            Row(
+                                                modifier = Modifier.padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = String.format(Locale.US, "%02d", idx + 1),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = MonoFontFamily,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    color = colors.accentCopperBright,
+                                                    modifier = Modifier.width(30.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = art.artist ?: "Unknown Artist",
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        color = colors.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "${art.songs} unique tracks",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colors.textMuted
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                TerminalBadge(text = "${art.plays} PLAYS", accent = colors.accentCrimson)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
-
-                items(active.chat, key = { it.id }) { msg ->
-                    val isSystem = msg.user == "SYS"
-                    ClayPanel(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        elevated = !isSystem
+                } else {
+                    LazyColumn(
+                        state = partyListState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(colors.canvasBg),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 6.dp,
+                            bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = msg.user,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSystem) colors.accentCopperBright else colors.accentCrimson
-                                )
-                                Text(
-                                    text = msg.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textPrimary
+                        item(key = "party_hdr") {
+                            AnimatedEntranceItem(index = 0) {
+                                CollapsingLargeEditorialTitle(
+                                    title = stringResource(R.string.module_party),
+                                    eyebrow = "SYNCED GROUP AUDIO",
+                                    trailingBadge = partyState.activeParty?.code,
+                                    badgeAccent = colors.accentGreen,
+                                    listState = partyListState
                                 )
                             }
-                            Text(
-                                text = msg.ts,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textMuted
-                            )
                         }
-                    }
-                }
 
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedTextField(
-                            value = partyState.chatInput,
-                            onValueChange = onChatInputChange,
-                            placeholder = { Text(stringResource(R.string.party_chat_hint)) },
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("party_chat_input")
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        IconButton(
-                            onClick = onSendChat,
-                            modifier = Modifier
-                                .size(52.dp)
-                                .background(colors.accentCrimson, RoundedCornerShape(14.dp))
-                                .testTag("party_chat_send_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = stringResource(R.string.party_send_cd),
-                                tint = Color.White
-                            )
+                        val active = partyState.activeParty
+                        if (active == null) {
+                            item(key = "party_lobby") {
+                                AnimatedEntranceItem(index = 1) {
+                                    ClayPanel(modifier = Modifier.fillMaxWidth(), accentLeftBar = true) {
+                                        Column(modifier = Modifier.padding(20.dp)) {
+                                            Icon(
+                                                imageVector = Icons.Default.Groups,
+                                                contentDescription = null,
+                                                tint = colors.accentCrimson,
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(
+                                                text = stringResource(R.string.party_empty_title),
+                                                style = MaterialTheme.typography.headlineMedium,
+                                                color = colors.textPrimary
+                                            )
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(
+                                                text = stringResource(R.string.party_empty_sub),
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colors.textMuted
+                                            )
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            Button(
+                                                onClick = { currentTrack?.let(onHostFromCurrentTrack) },
+                                                enabled = currentTrack != null && !partyState.isBusy,
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = colors.accentCrimson,
+                                                    contentColor = Color.White
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                                shape = RoundedCornerShape(14.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .testTag("party_host_btn")
+                                            ) {
+                                                Text(
+                                                    text = if (currentTrack != null) {
+                                                        "${stringResource(R.string.party_create_btn)} (${currentTrack.title})"
+                                                    } else {
+                                                        "Play a track first to Host Party"
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(14.dp))
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = partyState.joinCodeInput,
+                                                    onValueChange = onJoinCodeChange,
+                                                    placeholder = { Text(stringResource(R.string.party_code_hint), color = colors.textMuted) },
+                                                    singleLine = true,
+                                                    colors = inputColors,
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("party_join_code_input")
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Button(
+                                                    onClick = onJoinParty,
+                                                    enabled = !partyState.isBusy,
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = colors.accentCopper,
+                                                        contentColor = Color.White
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                                    shape = RoundedCornerShape(14.dp),
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 52.dp)
+                                                        .testTag("party_join_btn")
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.party_join_btn),
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                            AnimatedVisibility(
+                                                visible = !partyState.errorMessage.isNullOrBlank(),
+                                                enter = expandVertically() + fadeIn(),
+                                                exit = shrinkVertically() + fadeOut()
+                                            ) {
+                                                Column {
+                                                    Spacer(modifier = Modifier.height(10.dp))
+                                                    TerminalBadge(
+                                                        text = partyState.errorMessage.orEmpty(),
+                                                        accent = colors.accentCrimson
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // Active Watch Party Room
+                            item(key = "party_room") {
+                                AnimatedEntranceItem(index = 1) {
+                                    ClayPanel(modifier = Modifier.fillMaxWidth(), accentLeftBar = true) {
+                                        Column(modifier = Modifier.padding(18.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "ROOM ${active.code}",
+                                                        style = MaterialTheme.typography.headlineMedium,
+                                                        color = colors.accentCrimson
+                                                    )
+                                                    Text(
+                                                        text = partyState.syncStatus ?: "Host: ${active.hostName}",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = colors.accentGreen
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Button(
+                                                    onClick = onLeaveParty,
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = colors.backgroundDeep,
+                                                        contentColor = colors.accentCrimson
+                                                    ),
+                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    modifier = Modifier.testTag("party_leave_btn")
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.party_leave_btn),
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(10.dp))
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                active.members.forEach { member ->
+                                                    TerminalBadge(
+                                                        text = if (member.isHost) "${member.username} [HOST]" else member.username,
+                                                        accent = if (member.isHost) colors.accentCrimson else colors.accentCopperBright
+                                                    )
+                                                }
+                                            }
+                                            active.track?.let { t ->
+                                                Spacer(modifier = Modifier.height(14.dp))
+                                                ClayInsetBox(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                                                    Row(
+                                                        modifier = Modifier.padding(10.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        TrackArtwork(
+                                                            model = PiFlixConfig.resolveUrl(t.poster),
+                                                            imageLoader = imageLoader,
+                                                            contentDescription = t.title,
+                                                            modifier = Modifier.size(48.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(12.dp))
+                                                        Column {
+                                                            Text(
+                                                                text = t.title,
+                                                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                                color = colors.textPrimary,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            Text(
+                                                                text = t.artist.orEmpty(),
+                                                                style = MaterialTheme.typography.bodyMedium,
+                                                                color = colors.textMuted,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            items(active.chat, key = { it.id }) { msg ->
+                                val isSystem = msg.user == "SYS"
+                                ClayPanel(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .animateItem(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    elevated = !isSystem
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = msg.user,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isSystem) colors.accentCopperBright else colors.accentCrimson
+                                            )
+                                            Text(
+                                                text = msg.text,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colors.textPrimary
+                                            )
+                                        }
+                                        Text(
+                                            text = msg.ts,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.textMuted
+                                        )
+                                    }
+                                }
+                            }
+
+                            item(key = "party_chat_box") {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = partyState.chatInput,
+                                        onValueChange = onChatInputChange,
+                                        placeholder = { Text(stringResource(R.string.party_chat_hint), color = colors.textMuted) },
+                                        singleLine = true,
+                                        colors = inputColors,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("party_chat_input")
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    IconButton(
+                                        onClick = onSendChat,
+                                        modifier = Modifier
+                                            .size(52.dp)
+                                            .background(colors.accentCrimson, RoundedCornerShape(14.dp))
+                                            .testTag("party_chat_send_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.Send,
+                                            contentDescription = stringResource(R.string.party_send_cd),
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
         }
     }
 }
@@ -545,10 +719,21 @@ private fun StatMetricCard(
 ) {
     val colors = PiFlixTheme.colors
     ClayInsetBox(modifier = modifier, shape = RoundedCornerShape(16.dp)) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = accent)
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(text = value, style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.textPrimary,
+                maxLines = 1
+            )
         }
     }
 }

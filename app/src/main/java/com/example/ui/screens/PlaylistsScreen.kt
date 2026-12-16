@@ -25,6 +25,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import coil.ImageLoader
 import com.example.R
 import com.example.domain.model.SmartMix
 import com.example.domain.model.UserPlaylist
+import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollageArtwork
 import com.example.ui.components.CollapsingLargeEditorialTitle
@@ -54,7 +56,6 @@ import com.example.ui.components.TerminalBadge
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.PlaylistsUiState
-import java.util.Locale
 
 @Composable
 fun PlaylistsScreen(
@@ -87,13 +88,23 @@ fun PlaylistsScreen(
     val condensed = rememberScrollCondenseState(listState)
     LaunchedEffect(condensed) { onScrollCondenseChange(condensed) }
 
+    val dialogFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = colors.backgroundDeep,
+        unfocusedContainerColor = colors.backgroundDeep,
+        focusedBorderColor = colors.accentCrimson,
+        unfocusedBorderColor = colors.borderHighlight,
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        cursorColor = colors.accentCrimson
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvasBg)
     ) {
         CollapsingTopChrome(
-            compactTitle = "./playlists",
+            compactTitle = stringResource(R.string.module_playlists),
             badgeText = "${state.userPlaylists.size} SAVED",
             listState = listState,
             onOpenDrawer = onOpenDrawer
@@ -113,204 +124,257 @@ fun PlaylistsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item {
-                Column {
-                    CollapsingLargeEditorialTitle(
-                        title = "./playlists",
-                        trailingBadge = "${state.userPlaylists.size} SAVED",
-                        listState = listState
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { showCreateDialog = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.accentCrimson,
-                                contentColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("playlists_new_btn")
-                        ) {
-                            Text(stringResource(R.string.new_playlist_btn), style = MaterialTheme.typography.labelLarge)
-                        }
-                        Button(
-                            onClick = { showImportDialog = true },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = colors.cardElevated,
-                                contentColor = colors.textPrimary
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("playlists_import_btn")
-                        ) {
-                            Text(stringResource(R.string.import_url_btn), style = MaterialTheme.typography.labelLarge)
+            item(key = "pl_header") {
+                AnimatedEntranceItem(index = 0) {
+                    Column {
+                        CollapsingLargeEditorialTitle(
+                            title = stringResource(R.string.module_playlists),
+                            eyebrow = stringResource(R.string.module_playlists_sub).uppercase(),
+                            trailingBadge = "${state.userPlaylists.size} SAVED",
+                            listState = listState
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = { showCreateDialog = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accentCrimson,
+                                    contentColor = Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("playlists_new_btn")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.new_playlist_btn),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1
+                                )
+                            }
+                            Button(
+                                onClick = { showImportDialog = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.accentCopper.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
+                                    contentColor = colors.accentCopperBright
+                                ),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("playlists_import_btn")
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.import_url_btn),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }
             }
 
-        // Import job status card
-        state.importStatus?.let { job ->
-            if (job.running || !job.error.isNullOrBlank()) {
-                item {
-                    ClayPanel(modifier = Modifier.fillMaxWidth(), accentLeftBar = true) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = if (job.running) "IMPORTING ON SERVER" else "IMPORT STATUS",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.accentCopperBright
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = job.error ?: job.message ?: "Working...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textPrimary
-                            )
-                            if (job.running) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                if (job.total > 0) {
-                                    LinearProgressIndicator(
-                                        progress = { (job.done.toFloat() / job.total.toFloat()).coerceIn(0f, 1f) },
-                                        color = colors.accentCrimson,
-                                        trackColor = colors.backgroundDeep,
-                                        modifier = Modifier.fillMaxWidth()
+            // Import job status card
+            state.importStatus?.let { job ->
+                if (job.running || !job.error.isNullOrBlank()) {
+                    item(key = "pl_import_status") {
+                        AnimatedEntranceItem(index = 1) {
+                            ClayPanel(modifier = Modifier.fillMaxWidth(), accentLeftBar = true) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        text = if (job.running) "IMPORTING ON SERVER" else "IMPORT STATUS",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.accentCopperBright
                                     )
-                                } else {
-                                    LinearProgressIndicator(
-                                        color = colors.accentCrimson,
-                                        trackColor = colors.backgroundDeep,
-                                        modifier = Modifier.fillMaxWidth()
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = job.error ?: job.message ?: "Working...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary
                                     )
+                                    if (job.running) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        if (job.total > 0) {
+                                            LinearProgressIndicator(
+                                                progress = { (job.done.toFloat() / job.total.toFloat()).coerceIn(0f, 1f) },
+                                                color = colors.accentCrimson,
+                                                trackColor = colors.backgroundDeep,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        } else {
+                                            LinearProgressIndicator(
+                                                color = colors.accentCrimson,
+                                                trackColor = colors.backgroundDeep,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
 
-        if (state.isLoading && state.smartMixes.isEmpty() && state.userPlaylists.isEmpty()) {
-            item {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(40.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(color = colors.accentCrimson)
+            if (state.isLoading && state.smartMixes.isEmpty() && state.userPlaylists.isEmpty()) {
+                item(key = "pl_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(40.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = colors.accentCrimson)
+                    }
                 }
             }
-        }
 
-        if (state.smartMixes.isNotEmpty()) {
-            item {
-                Text(
-                    text = stringResource(R.string.smart_mixes_section),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.accentCopperBright
-                )
-            }
-            items(state.smartMixes.chunked(2), key = { row -> "sm_${row.joinToString("_") { it.slug }}" }) { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    pair.forEach { mix ->
-                        ClayPanel(
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("smart_mix_card_${mix.slug}")
-                                .clickable { onOpenSmartMix(mix) },
-                            shape = RoundedCornerShape(18.dp)
+            if (state.smartMixes.isNotEmpty()) {
+                item(key = "pl_smart_hdr") {
+                    AnimatedEntranceItem(index = 1) {
+                        Text(
+                            text = stringResource(R.string.smart_mixes_section),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.accentCopperBright
+                        )
+                    }
+                }
+                items(state.smartMixes.chunked(2), key = { row -> "sm_${row.joinToString("_") { it.slug }}" }) { pair ->
+                    AnimatedEntranceItem(
+                        index = 2,
+                        modifier = Modifier.animateItem()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(modifier = Modifier.padding(11.dp)) {
-                                Box {
+                            pair.forEach { mix ->
+                                ClayPanel(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("smart_mix_card_${mix.slug}")
+                                        .clickable { onOpenSmartMix(mix) },
+                                    shape = RoundedCornerShape(18.dp)
+                                ) {
+                                    Column(modifier = Modifier.padding(11.dp)) {
+                                        Box {
+                                            CollageArtwork(
+                                                posters = mix.posterUrls,
+                                                imageLoader = imageLoader,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .aspectRatio(1f),
+                                                cornerRadius = 12.dp
+                                            )
+                                            TerminalBadge(
+                                                text = "SMART MIX",
+                                                accent = colors.accentCopper,
+                                                filled = true,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(6.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            text = mix.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = colors.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "${mix.count} tracks",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                            color = colors.textMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "pl_user_hdr") {
+                AnimatedEntranceItem(index = 3) {
+                    Text(
+                        text = "${stringResource(R.string.user_playlists_section)} (${state.userPlaylists.size})",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = colors.accentCrimson
+                    )
+                }
+            }
+
+            items(state.userPlaylists.chunked(2), key = { row -> "pl_${row.joinToString("_") { it.id.toString() }}" }) { pair ->
+                AnimatedEntranceItem(
+                    index = 4,
+                    modifier = Modifier.animateItem()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        pair.forEach { pl ->
+                            ClayPanel(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("user_playlist_card_${pl.id}")
+                                    .clickable { onOpenUserPlaylist(pl) },
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(11.dp)) {
                                     CollageArtwork(
-                                        posters = mix.posterUrls,
+                                        posters = pl.posterUrls,
                                         imageLoader = imageLoader,
-                                        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .aspectRatio(1f),
                                         cornerRadius = 12.dp
                                     )
-                                    TerminalBadge(
-                                        text = "SMART MIX",
-                                        accent = colors.accentCopperBright,
-                                        filled = true,
-                                        modifier = Modifier.align(Alignment.TopStart).padding(6.dp)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = pl.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "${pl.count} tracks",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                        color = colors.textMuted,
+                                        maxLines = 1
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = mix.name.uppercase(Locale.US),
-                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                                    color = colors.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${mix.count} ITEMS",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.textMuted
-                                )
                             }
                         }
-                    }
-                    if (pair.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-
-        item {
-            Text(
-                text = "STORED_PLAYLISTS (${state.userPlaylists.size})",
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textPrimary
-            )
-        }
-
-        items(state.userPlaylists.chunked(2), key = { row -> "pl_${row.joinToString("_") { it.id.toString() }}" }) { pair ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                pair.forEach { pl ->
-                    ClayPanel(
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("user_playlist_card_${pl.id}")
-                            .clickable { onOpenUserPlaylist(pl) },
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(11.dp)) {
-                            CollageArtwork(
-                                posters = pl.posterUrls,
-                                imageLoader = imageLoader,
-                                modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                                cornerRadius = 12.dp
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text(
-                                text = pl.name.uppercase(Locale.US),
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${pl.count} ITEMS",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.accentCrimson
-                            )
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
-                if (pair.size == 1) {
-                    Spacer(modifier = Modifier.weight(1f))
-                }
             }
-        }
         }
     }
 
@@ -323,8 +387,10 @@ fun PlaylistsScreen(
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    placeholder = { Text(stringResource(R.string.playlist_name_hint)) },
+                    placeholder = { Text(stringResource(R.string.playlist_name_hint), color = colors.textMuted) },
                     singleLine = true,
+                    colors = dialogFieldColors,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("create_playlist_input")
                 )
             },
@@ -337,6 +403,10 @@ fun PlaylistsScreen(
                             showCreateDialog = false
                         }
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accentCrimson,
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier.testTag("create_playlist_confirm")
                 ) {
                     Text(stringResource(R.string.create_btn))
@@ -344,7 +414,7 @@ fun PlaylistsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) {
-                    Text(stringResource(R.string.cancel_btn))
+                    Text(stringResource(R.string.cancel_btn), color = colors.textMuted)
                 }
             }
         )
@@ -359,8 +429,10 @@ fun PlaylistsScreen(
                 OutlinedTextField(
                     value = importUrl,
                     onValueChange = { importUrl = it },
-                    placeholder = { Text(stringResource(R.string.import_url_hint)) },
+                    placeholder = { Text(stringResource(R.string.import_url_hint), color = colors.textMuted) },
                     singleLine = true,
+                    colors = dialogFieldColors,
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().testTag("import_url_input")
                 )
             },
@@ -373,6 +445,10 @@ fun PlaylistsScreen(
                             showImportDialog = false
                         }
                     },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.accentCrimson,
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier.testTag("import_url_confirm")
                 ) {
                     Text(stringResource(R.string.import_start_btn))
@@ -380,7 +456,7 @@ fun PlaylistsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) {
-                    Text(stringResource(R.string.cancel_btn))
+                    Text(stringResource(R.string.cancel_btn), color = colors.textMuted)
                 }
             }
         )
