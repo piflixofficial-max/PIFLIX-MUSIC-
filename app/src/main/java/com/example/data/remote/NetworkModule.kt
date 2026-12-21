@@ -305,6 +305,88 @@ class NetworkModule(
         )
     }
 
+    fun registerUser(username: String, password: String, baseUrl: String = PiFlixConfig.BASE_URL): Pair<Boolean, String?> {
+        val cleanBase = baseUrl.trimEnd('/')
+        val jarCookies = ConcurrentHashMap<String, Cookie>()
+        val tempJar = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                cookies.forEach { c -> jarCookies["${c.domain}|${c.path}|${c.name}"] = c }
+            }
+            override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                val now = System.currentTimeMillis()
+                return jarCookies.values.filter { it.expiresAt >= now && it.matches(url) }
+            }
+        }
+        val client = OkHttpClient.Builder().cookieJar(tempJar).connectTimeout(20, TimeUnit.SECONDS).build()
+        val homeHtml = client.newCall(Request.Builder().url("$cleanBase/register").get().build()).execute().use { it.body?.string().orEmpty() }
+        val csrfToken = extractCsrfToken(homeHtml)
+
+        val formBuilder = okhttp3.FormBody.Builder()
+            .add("username", username)
+            .add("password", password)
+        if (!csrfToken.isNullOrBlank()) {
+            formBuilder.add("csrf_token", csrfToken)
+        }
+        val reqBuilder = Request.Builder()
+            .url("$cleanBase/register")
+            .header("Referer", "$cleanBase/register")
+            .header("Origin", cleanBase)
+        if (!csrfToken.isNullOrBlank()) {
+            reqBuilder.header("X-CSRF-Token", csrfToken)
+        }
+
+        client.newCall(reqBuilder.post(formBuilder.build()).build()).execute().use { resp ->
+            val code = resp.code
+            val body = resp.body?.string().orEmpty()
+            if (code in 200..399) {
+                return true to null
+            }
+            // Extract flash error if present
+            val err = extractFlashAlert(body) ?: (if (body.contains("taken", true)) "That username is already taken." else "Registration failed ($code).")
+            return false to err
+        }
+    }
+
+    fun requestPasswordReset(username: String, baseUrl: String = PiFlixConfig.BASE_URL): Pair<Boolean, String?> {
+        val cleanBase = baseUrl.trimEnd('/')
+        val jarCookies = ConcurrentHashMap<String, Cookie>()
+        val tempJar = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                cookies.forEach { c -> jarCookies["${c.domain}|${c.path}|${c.name}"] = c }
+            }
+            override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                val now = System.currentTimeMillis()
+                return jarCookies.values.filter { it.expiresAt >= now && it.matches(url) }
+            }
+        }
+        val client = OkHttpClient.Builder().cookieJar(tempJar).connectTimeout(20, TimeUnit.SECONDS).build()
+        val homeHtml = client.newCall(Request.Builder().url("$cleanBase/forgot-password").get().build()).execute().use { it.body?.string().orEmpty() }
+        val csrfToken = extractCsrfToken(homeHtml)
+
+        val formBuilder = okhttp3.FormBody.Builder()
+            .add("username", username)
+        if (!csrfToken.isNullOrBlank()) {
+            formBuilder.add("csrf_token", csrfToken)
+        }
+        val reqBuilder = Request.Builder()
+            .url("$cleanBase/forgot-password")
+            .header("Referer", "$cleanBase/forgot-password")
+            .header("Origin", cleanBase)
+        if (!csrfToken.isNullOrBlank()) {
+            reqBuilder.header("X-CSRF-Token", csrfToken)
+        }
+
+        client.newCall(reqBuilder.post(formBuilder.build()).build()).execute().use { resp ->
+            val code = resp.code
+            val body = resp.body?.string().orEmpty()
+            if (code in 200..399) {
+                return true to null
+            }
+            val err = extractFlashAlert(body) ?: "Password reset request failed ($code)."
+            return false to err
+        }
+    }
+
     val moshi: Moshi = Moshi.Builder()
         .addLast(KotlinJsonAdapterFactory())
         .build()

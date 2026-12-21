@@ -241,4 +241,8 @@ class PlayerViewModel(
             if (option == SleepTimerOption.OFF) "Sleep timer turned off" else "Sleep timer set to ${option.label}"
         )
     }
+
+    fun stopAndClear() {
+        playerController.stopAndClear()
+    }
 }

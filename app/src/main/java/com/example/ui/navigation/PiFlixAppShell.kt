@@ -175,7 +175,10 @@ fun PiFlixAppRoot(container: AppContainer) {
                         authState = authState,
                         isDarkTheme = prefs.isDarkTheme,
                         onToggleTheme = { libraryVm.setDarkTheme(!prefs.isDarkTheme) },
-                        onLogin = { user, pass -> authVm.login(user, pass) }
+                        onLogin = { user, pass -> authVm.login(user, pass) },
+                        onSetMode = { mode -> authVm.setMode(mode) },
+                        onRegister = { user, pass -> authVm.register(user, pass) },
+                        onForgotPassword = { user -> authVm.forgotPassword(user) }
                     )
                 } else {
                     val authed = authState as? AuthUiState.Authenticated
@@ -188,6 +191,7 @@ fun PiFlixAppRoot(container: AppContainer) {
                         partyStatsVm = partyStatsVm,
                         onLogout = {
                             partyStatsVm.leaveParty()
+                            playerVm.stopAndClear()
                             authVm.logout()
                         }
                     )

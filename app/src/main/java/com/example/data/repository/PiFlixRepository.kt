@@ -121,6 +121,32 @@ class PiFlixRepository(
         settingsDataStore.clearSession()
     }
 
+    suspend fun register(username: String, password: String): AuthResult = withContext(Dispatchers.IO) {
+        val cleanUser = username.trim()
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            return@withContext AuthResult.Failure("Enter both username and password.")
+        }
+        val (success, err) = networkModule.registerUser(cleanUser, password)
+        if (success) {
+            return@withContext AuthResult.Success(cleanUser, "pending")
+        } else {
+            return@withContext AuthResult.Failure(err ?: "Registration failed.")
+        }
+    }
+
+    suspend fun forgotPassword(username: String): AuthResult = withContext(Dispatchers.IO) {
+        val cleanUser = username.trim()
+        if (cleanUser.isEmpty()) {
+            return@withContext AuthResult.Failure("Enter your username.")
+        }
+        val (success, err) = networkModule.requestPasswordReset(cleanUser)
+        if (success) {
+            return@withContext AuthResult.Success(cleanUser, "reset_requested")
+        } else {
+            return@withContext AuthResult.Failure(err ?: "Password reset request failed.")
+        }
+    }
+
     suspend fun getAudioTracks(
         tab: String = "audio",
         sort: String = "added",

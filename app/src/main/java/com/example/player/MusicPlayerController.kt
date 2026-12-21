@@ -827,6 +827,18 @@ class MusicPlayerController(
         }
     }
 
+    fun stopAndClear() {
+        cancelCrossfade()
+        deckA.pause()
+        deckA.stop()
+        deckA.clearMediaItems()
+        deckB.pause()
+        deckB.stop()
+        deckB.clearMediaItems()
+        _state.update { PlayerUiState() }
+        _progressState.value = PlaybackProgress()
+    }
+
     fun release() {
         cancelCrossfade()
         equalizerController.release()

@@ -112,6 +112,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -389,13 +390,14 @@ private fun MiniPlayerProgressIndicator(
     val fraction = if (prog.durationMs > 0L) {
         (prog.positionMs.toFloat() / prog.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    LinearProgressIndicator(
-        progress = { fraction },
-        color = color,
-        trackColor = trackColor,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(2.5.dp)
+            .background(trackColor)
+            .drawBehind {
+                drawRect(color = color, size = size.copy(width = size.width * fraction))
+            }
     )
 }
 
@@ -1419,11 +1421,14 @@ private fun LyricsMiniTransportBar(
         shape = RoundedCornerShape(16.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            LinearProgressIndicator(
-                progress = { progress },
-                color = colors.accentCrimson,
-                trackColor = colors.backgroundDeep,
-                modifier = Modifier.fillMaxWidth().height(2.5.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp)
+                    .background(colors.backgroundDeep)
+                    .drawBehind {
+                        drawRect(color = colors.accentCrimson, size = size.copy(width = size.width * progress))
+                    }
             )
             Row(
                 modifier = Modifier
