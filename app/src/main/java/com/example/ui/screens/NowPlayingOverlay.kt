@@ -576,7 +576,7 @@ fun NowPlayingOverlay(
                                 onToggleShuffle = onToggleShuffle,
                                 onCycleRepeat = onCycleRepeat,
                                 onJumpToNextTrack = {
-                                    playerState.plannedNextIndex?.let(onJumpToQueueIndex) ?: onSkipNext()
+                                    playerState.resolvedNextIndex?.let(onJumpToQueueIndex) ?: onSkipNext()
                                 }
                             )
 
@@ -693,8 +693,8 @@ private fun DeckTabContent(
         label = "deckArtScale"
     )
 
-    val nextTrack = playerState.plannedNextIndex?.let { idx -> playerState.queue.getOrNull(idx) }
-    val thenTrack = playerState.plannedNextIndex?.let { idx -> playerState.queue.getOrNull(idx + 1) }
+    val nextTrack = playerState.resolvedNextIndex?.let { idx -> playerState.queue.getOrNull(idx) }
+    val thenTrack = playerState.resolvedAfterIndex?.let { idx -> playerState.queue.getOrNull(idx) }
 
     Column(
         modifier = Modifier
@@ -1551,7 +1551,7 @@ private fun QueueTabContent(
         ) {
             itemsIndexed(playerState.queue, key = { idx, t -> "${idx}_${t.id}" }) { idx, item ->
                 val isCurrent = idx == playerState.currentIndex
-                val isNext = idx == playerState.plannedNextIndex
+                val isNext = idx == playerState.resolvedNextIndex
                 ClayPanel(
                     modifier = Modifier
                         .fillMaxWidth()

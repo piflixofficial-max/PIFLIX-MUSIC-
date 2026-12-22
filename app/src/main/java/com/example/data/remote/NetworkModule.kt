@@ -22,6 +22,8 @@ import okhttp3.Response
 import org.json.JSONObject
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.io.IOException
+import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -114,15 +116,25 @@ class NetworkModule(
     private val controlledCookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
             if (cookieSessionActive.get() && url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) {
+                val now = System.currentTimeMillis()
                 cookies.forEach { c ->
-                    sessionCookies["${c.domain}|${c.path}|${c.name}"] = c
+                    val key = "${c.domain}|${c.path}|${c.name}"
+                    if (c.expiresAt < now || c.value.isBlank()) {
+                        sessionCookies.remove(key)
+                    } else {
+                        sessionCookies[key] = c
+                        if (c.name.lowercase() in CSRF_COOKIE_NAMES) {
+                            decodeCookieToken(c.value)?.let { csrfTokenRef.set(it) }
+                        }
+                    }
                 }
             }
         }
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
-            val isLoginCall = url.encodedPath == "/api/app/login"
-            if (!cookieSessionActive.get() || isLoginCall || !url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) {
+            val path = url.encodedPath
+            val isAuthEndpoint = path == "/api/app/login" || path == "/login" || path == "/register" || path == "/forgot-password"
+            if (!cookieSessionActive.get() || isAuthEndpoint || !url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) {
                 return emptyList()
             }
             val now = System.currentTimeMillis()
@@ -134,50 +146,129 @@ class NetworkModule(
         val original = chain.request()
         val isTargetHost = original.url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)
         val path = original.url.encodedPath
-        val isLoginRequest = isTargetHost && (path == "/api/app/login" || path == "/login")
+        val isAuthRequest = isTargetHost && (
+            path == "/api/app/login" ||
+                path == "/login" ||
+                path == "/register" ||
+                path == "/forgot-password"
+            )
 
         val requestBuilder = original.newBuilder()
-        if (isLoginRequest) {
-            // Never send stale Bearer tokens or session cookies to /api/app/login
+        if (isAuthRequest) {
+            // Never send stale Bearer tokens or session cookies to auth endpoints
             requestBuilder.removeHeader("Authorization")
             requestBuilder.removeHeader("Cookie")
-            requestBuilder.header("Accept", "application/json")
+            if (path.startsWith("/api/")) {
+                requestBuilder.header("Accept", "application/json")
+            }
         } else if (isTargetHost) {
             val token = tokenRef.get()
             if (!token.isNullOrBlank()) {
                 requestBuilder.header("Authorization", "Bearer $token")
             } else if (cookieSessionActive.get() && original.method in MUTATING_METHODS) {
+                requestBuilder.header("Origin", PiFlixConfig.BASE_URL)
+                requestBuilder.header("Referer", PiFlixConfig.BASE_URL_SLASH)
+                requestBuilder.header("X-Requested-With", "XMLHttpRequest")
                 csrfTokenRef.get()?.let { csrf ->
                     requestBuilder.header("X-CSRF-Token", csrf)
-                    requestBuilder.header("Origin", PiFlixConfig.BASE_URL)
-                    requestBuilder.header("Referer", PiFlixConfig.BASE_URL_SLASH)
+                    requestBuilder.header("X-CSRFToken", csrf)
                 }
             }
         }
 
-        return@Interceptor chain.proceed(requestBuilder.build())
+        val response = chain.proceed(requestBuilder.build())
+        if (isTargetHost && !isAuthRequest && cookieSessionActive.get()) {
+            extractCsrfFromHeaders(response)?.let { fresh ->
+                csrfTokenRef.set(fresh)
+            }
+        }
+        return@Interceptor response
+    }
+
+    private val sharedDispatcher = Dispatcher().apply {
+        maxRequests = if (capabilities.isLowSpec) 8 else 24
+        maxRequestsPerHost = if (capabilities.isLowSpec) 3 else 6
     }
 
     val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(controlledCookieJar)
         .addInterceptor(authInterceptor)
-        .dispatcher(
-            Dispatcher().apply {
-                maxRequests = if (capabilities.isLowSpec) 8 else 24
-                maxRequestsPerHost = if (capabilities.isLowSpec) 3 else 6
-            }
-        )
+        .dispatcher(sharedDispatcher)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
 
+    private val baseAuthlessClient: OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(okHttpClient.connectionPool)
+        .dispatcher(sharedDispatcher)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .build()
+
+    private fun newTempCookieClient(): Pair<OkHttpClient, ConcurrentHashMap<String, Cookie>> {
+        val jarCookies = ConcurrentHashMap<String, Cookie>()
+        val tempJar = object : CookieJar {
+            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                val now = System.currentTimeMillis()
+                cookies.forEach { c ->
+                    val key = "${c.domain}|${c.path}|${c.name}"
+                    if (c.expiresAt < now || c.value.isBlank()) {
+                        jarCookies.remove(key)
+                    } else {
+                        jarCookies[key] = c
+                    }
+                }
+            }
+
+            override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                val now = System.currentTimeMillis()
+                return jarCookies.values.filter { it.expiresAt >= now && it.matches(url) }
+            }
+        }
+        val client = baseAuthlessClient.newBuilder()
+            .cookieJar(tempJar)
+            .build()
+        return client to jarCookies
+    }
+
+    private fun fetchCsrfPage(
+        client: OkHttpClient,
+        jarCookies: ConcurrentHashMap<String, Cookie>,
+        url: String
+    ): Pair<String?, String> {
+        val req = Request.Builder()
+            .url(url)
+            .header("Accept", HTML_ACCEPT)
+            .header("Cache-Control", "no-cache")
+            .get()
+            .build()
+        return client.newCall(req).execute().use { resp ->
+            val html = resp.body?.string().orEmpty()
+            val token = extractCsrfToken(html)
+                ?: extractCsrfFromHeaders(resp)
+                ?: extractCsrfFromCookies(jarCookies.values)
+            token to html
+        }
+    }
+
+    private fun Request.Builder.withCsrfHeaders(csrfToken: String?, referer: String, origin: String): Request.Builder {
+        header("Referer", referer)
+        header("Origin", origin)
+        if (!csrfToken.isNullOrBlank()) {
+            header("X-CSRF-Token", csrfToken)
+            header("X-CSRFToken", csrfToken)
+        }
+        return this
+    }
+
     /**
-     * Fallback for deployments where /api/app/login goes through Flask CSRF validation
-     * or only web form /login is enabled:
-     * 1) Fetches "/" with a merging cookie jar to grab CSRF token + session cookie.
-     * 2) Retries POST /api/app/login with X-CSRF-Token + csrf_token JSON field.
-     * 3) If /api/app/login still fails with 400/404/405, submits web POST /login and verifies /api/app/me.
+     * Handles deployments where /api/app/login requires CSRF validation or only web form /login is enabled:
+     * 1) Fetches /login (then / if needed) with an isolated cookie jar to grab CSRF token from HTML, headers, or cookies.
+     * 2) Posts JSON to /api/app/login with X-CSRF-Token, X-CSRFToken, and csrf_token body field.
+     * 3) Accepts either Bearer token or cookie-session success responses.
+     * 4) Falls back to fresh GET /login -> POST /login (retrying once on CSRF rejection) and verifies /api/app/me.
      */
     fun loginWithCsrfAndFormFallback(
         username: String,
@@ -185,205 +276,263 @@ class NetworkModule(
         baseUrl: String = PiFlixConfig.BASE_URL
     ): CsrfLoginOutcome {
         val cleanBase = baseUrl.trimEnd('/')
-        val jarCookies = ConcurrentHashMap<String, Cookie>()
-        val tempJar = object : CookieJar {
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                cookies.forEach { c ->
-                    jarCookies["${c.domain}|${c.path}|${c.name}"] = c
+        val (csrfClient, jarCookies) = newTempCookieClient()
+
+        return try {
+            var csrfPageUrl = "$cleanBase/login"
+            var csrfToken = runCatching { fetchCsrfPage(csrfClient, jarCookies, csrfPageUrl).first }.getOrNull()
+            if (csrfToken.isNullOrBlank()) {
+                csrfPageUrl = "$cleanBase/"
+                csrfToken = runCatching { fetchCsrfPage(csrfClient, jarCookies, csrfPageUrl).first }.getOrNull()
+            }
+
+            fun executeApiLogin(token: String?, referer: String): Triple<Int, String, String?> {
+                val payload = JSONObject().apply {
+                    put("username", username)
+                    put("password", password)
+                    if (!token.isNullOrBlank()) {
+                        put("csrf_token", token)
+                    }
+                }.toString()
+
+                val apiReq = Request.Builder()
+                    .url("$cleanBase/api/app/login")
+                    .header("Accept", "application/json")
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .withCsrfHeaders(token, referer = referer, origin = cleanBase)
+                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+
+                return csrfClient.newCall(apiReq).execute().use { resp ->
+                    val code = resp.code
+                    val raw = resp.body?.string().orEmpty()
+                    val headerToken = extractCsrfFromHeaders(resp) ?: extractCsrfFromCookies(jarCookies.values)
+                    Triple(code, raw, headerToken)
                 }
             }
 
-            override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                val now = System.currentTimeMillis()
-                return jarCookies.values.filter { it.expiresAt >= now && it.matches(url) }
+            var (apiCode, apiRaw, headerToken) = executeApiLogin(csrfToken, referer = csrfPageUrl)
+            if (!headerToken.isNullOrBlank()) csrfToken = headerToken
+
+            // If API rejected specifically for CSRF, refresh token from /login and retry once
+            var apiMentionsCsrf = apiRaw.contains("csrf", ignoreCase = true) || apiRaw.contains("xsrf", ignoreCase = true)
+            if (apiCode in setOf(400, 403) && apiMentionsCsrf) {
+                val refreshed = runCatching { fetchCsrfPage(csrfClient, jarCookies, "$cleanBase/login").first }.getOrNull()
+                if (!refreshed.isNullOrBlank()) {
+                    csrfToken = refreshed
+                    val retry = executeApiLogin(csrfToken, referer = "$cleanBase/login")
+                    apiCode = retry.first
+                    apiRaw = retry.second
+                    retry.third?.let { csrfToken = it }
+                    apiMentionsCsrf = apiRaw.contains("csrf", ignoreCase = true) || apiRaw.contains("xsrf", ignoreCase = true)
+                }
             }
-        }
-        val csrfClient = OkHttpClient.Builder()
-            .cookieJar(tempJar)
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
 
-        val homeHtml = csrfClient.newCall(
-            Request.Builder().url("$cleanBase/").get().build()
-        ).execute().use { it.body?.string().orEmpty() }
-
-        var csrfToken = extractCsrfToken(homeHtml)
-
-        val payload = JSONObject().apply {
-            put("username", username)
-            put("password", password)
-            if (!csrfToken.isNullOrBlank()) {
-                put("csrf_token", csrfToken)
+            val parsedApi = runCatching { moshi.adapter(LoginResponse::class.java).fromJson(apiRaw) }.getOrNull()
+            if (apiCode in 200..299 && parsedApi?.success == true) {
+                if (!parsedApi.token.isNullOrBlank()) {
+                    return CsrfLoginOutcome.BearerToken(
+                        token = parsedApi.token.trim(),
+                        username = parsedApi.username,
+                        role = parsedApi.role
+                    )
+                }
+                if (jarCookies.isNotEmpty()) {
+                    val refreshedCsrf = runCatching { fetchCsrfPage(csrfClient, jarCookies, "$cleanBase/").first }.getOrNull()
+                        ?: csrfToken
+                    return CsrfLoginOutcome.CookieSession(
+                        cookies = jarCookies.values.toList(),
+                        csrfToken = refreshedCsrf,
+                        username = parsedApi.username,
+                        role = parsedApi.role
+                    )
+                }
             }
-        }.toString()
 
-        val apiReqBuilder = Request.Builder()
-            .url("$cleanBase/api/app/login")
-            .header("Accept", "application/json")
-            .header("Referer", "$cleanBase/")
-            .header("Origin", cleanBase)
-        if (!csrfToken.isNullOrBlank()) {
-            apiReqBuilder.header("X-CSRF-Token", csrfToken)
-        }
-        val apiReq = apiReqBuilder
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
-
-        var apiCode = 0
-        var apiRaw = ""
-        csrfClient.newCall(apiReq).execute().use { resp ->
-            apiCode = resp.code
-            apiRaw = resp.body?.string().orEmpty()
-        }
-
-        val parsedApi = runCatching { moshi.adapter(LoginResponse::class.java).fromJson(apiRaw) }.getOrNull()
-        if (apiCode in 200..299 && parsedApi?.success == true && !parsedApi.token.isNullOrBlank()) {
-            return CsrfLoginOutcome.BearerToken(
-                token = parsedApi.token.trim(),
-                username = parsedApi.username,
-                role = parsedApi.role
-            )
-        }
-        if (apiCode in setOf(401, 403, 429) && parsedApi?.error?.isNotBlank() == true) {
-            return CsrfLoginOutcome.Failure(apiCode, parsedApi.error)
-        }
-
-        // Fall back to standard web form /login + /api/app/me verification
-        if (apiCode in setOf(400, 403, 404, 405)) {
-            val formBodyBuilder = okhttp3.FormBody.Builder()
-                .add("username", username)
-                .add("password", password)
-                .add("remember", "on")
-            if (!csrfToken.isNullOrBlank()) {
-                formBodyBuilder.add("csrf_token", csrfToken)
-            }
-            val formReqBuilder = Request.Builder()
-                .url("$cleanBase/login")
-                .header("Referer", "$cleanBase/")
-                .header("Origin", cleanBase)
-            if (!csrfToken.isNullOrBlank()) {
-                formReqBuilder.header("X-CSRF-Token", csrfToken)
-            }
-            val loginHtml = csrfClient.newCall(formReqBuilder.post(formBodyBuilder.build()).build()).execute().use {
-                it.body?.string().orEmpty()
-            }
-            val flashedErr = extractFlashAlert(loginHtml)
-
-            val meReq = Request.Builder()
-                .url("$cleanBase/api/app/me")
-                .header("Accept", "application/json")
-                .get()
-                .build()
-            var meCode = 0
-            var meRaw = ""
-            csrfClient.newCall(meReq).execute().use { resp ->
-                meCode = resp.code
-                meRaw = resp.body?.string().orEmpty()
-            }
-            val meParsed = runCatching { moshi.adapter(MeResponse::class.java).fromJson(meRaw) }.getOrNull()
-            if (meCode in 200..299 && meParsed?.success == true) {
-                val refreshedHtml = csrfClient.newCall(
-                    Request.Builder().url("$cleanBase/").get().build()
-                ).execute().use { it.body?.string().orEmpty() }
-                csrfToken = extractCsrfToken(refreshedHtml) ?: csrfToken
-                return CsrfLoginOutcome.CookieSession(
-                    cookies = jarCookies.values.toList(),
-                    csrfToken = csrfToken,
-                    username = meParsed.username,
-                    role = meParsed.role
+            val isNonCsrfAuthError = !apiMentionsCsrf && (
+                apiCode == 429 ||
+                    (apiCode in setOf(401, 403) && !parsedApi?.error.isNullOrBlank())
                 )
+            if (isNonCsrfAuthError) {
+                return CsrfLoginOutcome.Failure(apiCode, parsedApi?.error)
             }
-            if (!flashedErr.isNullOrBlank()) {
-                return CsrfLoginOutcome.Failure(401, flashedErr)
-            }
-        }
 
-        return CsrfLoginOutcome.Failure(
-            apiCode,
-            parsedApi?.error?.takeIf { it.isNotBlank() }
-        )
+            // Fall back to standard web form /login + /api/app/me verification
+            if (apiCode in setOf(400, 401, 403, 404, 405)) {
+                var flashedErr: String? = null
+                var formRejectedCsrf = false
+
+                for (attempt in 0..1) {
+                    val freshToken = runCatching { fetchCsrfPage(csrfClient, jarCookies, "$cleanBase/login").first }.getOrNull()
+                        ?: csrfToken
+                    if (!freshToken.isNullOrBlank()) {
+                        csrfToken = freshToken
+                    }
+
+                    val formBodyBuilder = okhttp3.FormBody.Builder()
+                        .add("username", username)
+                        .add("password", password)
+                        .add("remember", "on")
+                    if (!csrfToken.isNullOrBlank()) {
+                        formBodyBuilder.add("csrf_token", csrfToken)
+                    }
+
+                    val formReq = Request.Builder()
+                        .url("$cleanBase/login")
+                        .header("Accept", HTML_ACCEPT)
+                        .withCsrfHeaders(csrfToken, referer = "$cleanBase/login", origin = cleanBase)
+                        .post(formBodyBuilder.build())
+                        .build()
+
+                    var formCode = 0
+                    val loginHtml = csrfClient.newCall(formReq).execute().use { resp ->
+                        formCode = resp.code
+                        extractCsrfFromHeaders(resp)?.let { csrfToken = it }
+                        resp.body?.string().orEmpty()
+                    }
+
+                    formRejectedCsrf = formCode in setOf(400, 403) &&
+                        (loginHtml.contains("csrf", ignoreCase = true) || loginHtml.contains("xsrf", ignoreCase = true))
+                    if (formRejectedCsrf && attempt == 0) {
+                        continue
+                    }
+
+                    flashedErr = extractFlashAlert(loginHtml)
+
+                    val meReq = Request.Builder()
+                        .url("$cleanBase/api/app/me")
+                        .header("Accept", "application/json")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .withCsrfHeaders(csrfToken, referer = "$cleanBase/", origin = cleanBase)
+                        .get()
+                        .build()
+                    var meCode = 0
+                    var meRaw = ""
+                    csrfClient.newCall(meReq).execute().use { resp ->
+                        meCode = resp.code
+                        extractCsrfFromHeaders(resp)?.let { csrfToken = it }
+                        meRaw = resp.body?.string().orEmpty()
+                    }
+                    val meParsed = runCatching { moshi.adapter(MeResponse::class.java).fromJson(meRaw) }.getOrNull()
+                    if (meCode in 200..299 && meParsed?.success == true) {
+                        csrfToken = runCatching { fetchCsrfPage(csrfClient, jarCookies, "$cleanBase/").first }.getOrNull()
+                            ?: extractCsrfFromCookies(jarCookies.values)
+                            ?: csrfToken
+                        return CsrfLoginOutcome.CookieSession(
+                            cookies = jarCookies.values.toList(),
+                            csrfToken = csrfToken,
+                            username = meParsed.username,
+                            role = meParsed.role
+                        )
+                    }
+                    break
+                }
+
+                if (!flashedErr.isNullOrBlank()) {
+                    return CsrfLoginOutcome.Failure(401, flashedErr)
+                }
+                if (formRejectedCsrf) {
+                    return CsrfLoginOutcome.Failure(403, "Security token rejected by server. Please try again.")
+                }
+            }
+
+            CsrfLoginOutcome.Failure(
+                apiCode,
+                parsedApi?.error?.takeIf { it.isNotBlank() }
+                    ?: if (apiMentionsCsrf) "Security token rejected by server. Please try again." else null
+            )
+        } catch (e: IOException) {
+            CsrfLoginOutcome.Failure(0, "Unable to reach server. Check your connection and try again.")
+        }
     }
 
     fun registerUser(username: String, password: String, baseUrl: String = PiFlixConfig.BASE_URL): Pair<Boolean, String?> {
         val cleanBase = baseUrl.trimEnd('/')
-        val jarCookies = ConcurrentHashMap<String, Cookie>()
-        val tempJar = object : CookieJar {
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                cookies.forEach { c -> jarCookies["${c.domain}|${c.path}|${c.name}"] = c }
-            }
-            override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                val now = System.currentTimeMillis()
-                return jarCookies.values.filter { it.expiresAt >= now && it.matches(url) }
-            }
-        }
-        val client = OkHttpClient.Builder().cookieJar(tempJar).connectTimeout(20, TimeUnit.SECONDS).build()
-        val homeHtml = client.newCall(Request.Builder().url("$cleanBase/register").get().build()).execute().use { it.body?.string().orEmpty() }
-        val csrfToken = extractCsrfToken(homeHtml)
+        val (client, jarCookies) = newTempCookieClient()
 
-        val formBuilder = okhttp3.FormBody.Builder()
-            .add("username", username)
-            .add("password", password)
-        if (!csrfToken.isNullOrBlank()) {
-            formBuilder.add("csrf_token", csrfToken)
-        }
-        val reqBuilder = Request.Builder()
-            .url("$cleanBase/register")
-            .header("Referer", "$cleanBase/register")
-            .header("Origin", cleanBase)
-        if (!csrfToken.isNullOrBlank()) {
-            reqBuilder.header("X-CSRF-Token", csrfToken)
-        }
+        return try {
+            val csrfToken = runCatching { fetchCsrfPage(client, jarCookies, "$cleanBase/register").first }.getOrNull()
+                ?: runCatching { fetchCsrfPage(client, jarCookies, "$cleanBase/").first }.getOrNull()
 
-        client.newCall(reqBuilder.post(formBuilder.build()).build()).execute().use { resp ->
-            val code = resp.code
-            val body = resp.body?.string().orEmpty()
-            if (code in 200..399) {
-                return true to null
+            val formBuilder = okhttp3.FormBody.Builder()
+                .add("username", username)
+                .add("password", password)
+            if (!csrfToken.isNullOrBlank()) {
+                formBuilder.add("csrf_token", csrfToken)
             }
-            // Extract flash error if present
-            val err = extractFlashAlert(body) ?: (if (body.contains("taken", true)) "That username is already taken." else "Registration failed ($code).")
-            return false to err
+            val req = Request.Builder()
+                .url("$cleanBase/register")
+                .header("Accept", HTML_ACCEPT)
+                .withCsrfHeaders(csrfToken, referer = "$cleanBase/register", origin = cleanBase)
+                .post(formBuilder.build())
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val code = resp.code
+                val body = resp.body?.string().orEmpty()
+                val flash = extractFlashAlert(body)
+                val looksLikeError = body.contains("csrf", ignoreCase = true) ||
+                    flash?.let {
+                        it.contains("taken", true) ||
+                            it.contains("invalid", true) ||
+                            it.contains("error", true) ||
+                            it.contains("fail", true) ||
+                            it.contains("exists", true) ||
+                            it.contains("csrf", true)
+                    } == true
+
+                if (code in 200..399 && !looksLikeError) {
+                    return true to null
+                }
+                val err = flash ?: when {
+                    body.contains("csrf", ignoreCase = true) -> "Security token rejected by server. Please try again."
+                    body.contains("taken", true) -> "That username is already taken."
+                    else -> "Registration failed ($code)."
+                }
+                false to err
+            }
+        } catch (e: IOException) {
+            false to "Unable to reach server. Check your connection and try again."
         }
     }
 
     fun requestPasswordReset(username: String, baseUrl: String = PiFlixConfig.BASE_URL): Pair<Boolean, String?> {
         val cleanBase = baseUrl.trimEnd('/')
-        val jarCookies = ConcurrentHashMap<String, Cookie>()
-        val tempJar = object : CookieJar {
-            override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-                cookies.forEach { c -> jarCookies["${c.domain}|${c.path}|${c.name}"] = c }
-            }
-            override fun loadForRequest(url: HttpUrl): List<Cookie> {
-                val now = System.currentTimeMillis()
-                return jarCookies.values.filter { it.expiresAt >= now && it.matches(url) }
-            }
-        }
-        val client = OkHttpClient.Builder().cookieJar(tempJar).connectTimeout(20, TimeUnit.SECONDS).build()
-        val homeHtml = client.newCall(Request.Builder().url("$cleanBase/forgot-password").get().build()).execute().use { it.body?.string().orEmpty() }
-        val csrfToken = extractCsrfToken(homeHtml)
+        val (client, jarCookies) = newTempCookieClient()
 
-        val formBuilder = okhttp3.FormBody.Builder()
-            .add("username", username)
-        if (!csrfToken.isNullOrBlank()) {
-            formBuilder.add("csrf_token", csrfToken)
-        }
-        val reqBuilder = Request.Builder()
-            .url("$cleanBase/forgot-password")
-            .header("Referer", "$cleanBase/forgot-password")
-            .header("Origin", cleanBase)
-        if (!csrfToken.isNullOrBlank()) {
-            reqBuilder.header("X-CSRF-Token", csrfToken)
-        }
+        return try {
+            val csrfToken = runCatching { fetchCsrfPage(client, jarCookies, "$cleanBase/forgot-password").first }.getOrNull()
+                ?: runCatching { fetchCsrfPage(client, jarCookies, "$cleanBase/").first }.getOrNull()
 
-        client.newCall(reqBuilder.post(formBuilder.build()).build()).execute().use { resp ->
-            val code = resp.code
-            val body = resp.body?.string().orEmpty()
-            if (code in 200..399) {
-                return true to null
+            val formBuilder = okhttp3.FormBody.Builder()
+                .add("username", username)
+            if (!csrfToken.isNullOrBlank()) {
+                formBuilder.add("csrf_token", csrfToken)
             }
-            val err = extractFlashAlert(body) ?: "Password reset request failed ($code)."
-            return false to err
+            val req = Request.Builder()
+                .url("$cleanBase/forgot-password")
+                .header("Accept", HTML_ACCEPT)
+                .withCsrfHeaders(csrfToken, referer = "$cleanBase/forgot-password", origin = cleanBase)
+                .post(formBuilder.build())
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                val code = resp.code
+                val body = resp.body?.string().orEmpty()
+                val flash = extractFlashAlert(body)
+                val looksLikeCsrfError = body.contains("csrf", ignoreCase = true)
+                if (code in 200..399 && !looksLikeCsrfError) {
+                    return true to null
+                }
+                val err = flash ?: if (looksLikeCsrfError) {
+                    "Security token rejected by server. Please try again."
+                } else {
+                    "Password reset request failed ($code)."
+                }
+                false to err
+            }
+        } catch (e: IOException) {
+            false to "Unable to reach server. Check your connection and try again."
         }
     }
 
@@ -420,30 +569,50 @@ class NetworkModule(
 
     companion object {
         private val MUTATING_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
+        private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+        private val CSRF_HEADER_NAMES = listOf("X-CSRF-Token", "X-CSRFToken", "X-XSRF-Token", "CSRF-Token")
+        private val CSRF_COOKIE_NAMES = setOf("csrf_token", "csrftoken", "xsrf-token", "_csrf")
 
         private val CSRF_META_NAME_FIRST: Pattern = Pattern.compile(
-            """<meta[^>]+name=["']csrf-token["'][^>]+content=["']([^"']+)["']""",
+            """<meta[^>]+name=["'](?:csrf-token|csrf_token|xsrf-token)["'][^>]+content=["']([^"']+)["']""",
             Pattern.CASE_INSENSITIVE
         )
         private val CSRF_META_CONTENT_FIRST: Pattern = Pattern.compile(
-            """<meta[^>]+content=["']([^"']+)["'][^>]+name=["']csrf-token["']""",
+            """<meta[^>]+content=["']([^"']+)["'][^>]+name=["'](?:csrf-token|csrf_token|xsrf-token)["']""",
             Pattern.CASE_INSENSITIVE
         )
         private val CSRF_INPUT_NAME_FIRST: Pattern = Pattern.compile(
-            """<input[^>]+name=["']csrf_token["'][^>]+value=["']([^"']+)["']""",
+            """<input[^>]+name=["'](?:csrf_token|csrf-token|csrfmiddlewaretoken|_csrf|xsrf_token)["'][^>]+value=["']([^"']+)["']""",
+            Pattern.CASE_INSENSITIVE
+        )
+        private val CSRF_INPUT_VALUE_FIRST: Pattern = Pattern.compile(
+            """<input[^>]+value=["']([^"']+)["'][^>]+name=["'](?:csrf_token|csrf-token|csrfmiddlewaretoken|_csrf|xsrf_token)["']""",
             Pattern.CASE_INSENSITIVE
         )
         private val CSRF_JS_VAR: Pattern = Pattern.compile(
-            """CSRF_TOKEN\s*=\s*["']([^"']+)["']"""
+            """(?:CSRF_TOKEN|csrfToken|csrf_token)["']?\s*[:=]\s*["']([^"']+)["']"""
         )
         private val FLASH_ALERT_PATTERN: Pattern = Pattern.compile(
-            """<div[^>]+role=["']alert["'][^>]*>([^<]+)</div>""",
-            Pattern.CASE_INSENSITIVE
+            """<div[^>]+role=["']alert["'][^>]*>(.*?)</div>""",
+            Pattern.CASE_INSENSITIVE or Pattern.DOTALL
         )
+        private val FLASH_CLASS_PATTERN: Pattern = Pattern.compile(
+            """<div[^>]+class=["'][^"']*(?:alert|flash|error-msg)[^"']*["'][^>]*>(.*?)</div>""",
+            Pattern.CASE_INSENSITIVE or Pattern.DOTALL
+        )
+        private val HTML_TAG_PATTERN: Pattern = Pattern.compile("""<[^>]+>""")
 
         fun extractCsrfToken(html: String): String? {
             if (html.isBlank()) return null
-            for (pattern in listOf(CSRF_META_NAME_FIRST, CSRF_META_CONTENT_FIRST, CSRF_INPUT_NAME_FIRST, CSRF_JS_VAR)) {
+            for (
+                pattern in listOf(
+                    CSRF_META_NAME_FIRST,
+                    CSRF_META_CONTENT_FIRST,
+                    CSRF_INPUT_NAME_FIRST,
+                    CSRF_INPUT_VALUE_FIRST,
+                    CSRF_JS_VAR
+                )
+            ) {
                 val matcher = pattern.matcher(html)
                 if (matcher.find()) {
                     val found = matcher.group(1)?.trim()
@@ -453,11 +622,42 @@ class NetworkModule(
             return null
         }
 
+        private fun extractCsrfFromHeaders(response: Response): String? {
+            for (name in CSRF_HEADER_NAMES) {
+                val value = response.header(name)?.trim()
+                if (!value.isNullOrBlank()) return value
+            }
+            return null
+        }
+
+        private fun extractCsrfFromCookies(cookies: Collection<Cookie>): String? {
+            val now = System.currentTimeMillis()
+            return cookies
+                .firstOrNull { it.expiresAt >= now && it.name.lowercase() in CSRF_COOKIE_NAMES && it.value.isNotBlank() }
+                ?.let { decodeCookieToken(it.value) }
+        }
+
+        private fun decodeCookieToken(raw: String): String? {
+            val decoded = runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+            return decoded.trim().takeIf { it.isNotBlank() }
+        }
+
         fun extractFlashAlert(html: String): String? {
             if (html.isBlank()) return null
-            val matcher = FLASH_ALERT_PATTERN.matcher(html)
-            if (matcher.find()) {
-                return matcher.group(1)?.trim()?.takeIf { it.isNotBlank() }
+            for (pattern in listOf(FLASH_ALERT_PATTERN, FLASH_CLASS_PATTERN)) {
+                val matcher = pattern.matcher(html)
+                if (matcher.find()) {
+                    val stripped = HTML_TAG_PATTERN.matcher(matcher.group(1).orEmpty())
+                        .replaceAll(" ")
+                        .replace("&amp;", "&")
+                        .replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&quot;", "\"")
+                        .replace("&#39;", "'")
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                    if (stripped.isNotBlank() && stripped.length <= 240) return stripped
+                }
             }
             return null
         }

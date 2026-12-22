@@ -78,6 +78,35 @@ data class PlayerUiState(
 ) {
     val currentTrack: Track?
         get() = queue.getOrNull(currentIndex)
+
+    val resolvedNextIndex: Int?
+        get() {
+            if (queue.size <= 1) return null
+            val planned = plannedNextIndex?.takeIf { it in queue.indices && it != currentIndex }
+            if (planned != null) return planned
+            val sequential = currentIndex + 1
+            return when {
+                sequential in queue.indices -> sequential
+                preferences.repeatMode == RepeatModePref.ALL -> 0
+                else -> null
+            }
+        }
+
+    val resolvedAfterIndex: Int?
+        get() {
+            val nextIdx = resolvedNextIndex ?: return null
+            if (queue.size <= 2) return null
+            val planned = plannedAfterIndex?.takeIf {
+                it in queue.indices && it != currentIndex && it != nextIdx
+            }
+            if (planned != null) return planned
+            val sequential = nextIdx + 1
+            return when {
+                sequential in queue.indices && sequential != currentIndex -> sequential
+                preferences.repeatMode == RepeatModePref.ALL && 0 != currentIndex && 0 != nextIdx -> 0
+                else -> null
+            }
+        }
 }
 
 @OptIn(UnstableApi::class)
@@ -182,7 +211,9 @@ class MusicPlayerController(
                 }
                 Player.STATE_ENDED -> {
                     _state.update { it.copy(isBuffering = false) }
-                    handleTrackEndedNaturally()
+                    if (!isCrossfading) {
+                        handleTrackEndedNaturally()
+                    }
                 }
                 Player.STATE_IDLE -> _state.update { it.copy(isBuffering = false) }
             }

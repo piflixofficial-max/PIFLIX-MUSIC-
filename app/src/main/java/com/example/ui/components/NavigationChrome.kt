@@ -11,11 +11,13 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -87,12 +89,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -584,104 +591,222 @@ fun FloatingPillNavigationBar(
                     }
                 }
 
-                // Bottom row inside the floating pill
+                // Bottom row inside the floating pill with shared elastic sliding pill + expanding active label
+                val showLabels = !isCondensed || menuExpanded
+                val targetActiveWeight = if (showLabels) 2.25f else 1f
+                val tabCount = tabs.size.coerceAtLeast(1)
+
+                fun tabFractionBounds(index: Int, activeWeight: Float, count: Int): Pair<Float, Float> {
+                    val safeIdx = index.coerceIn(0, (count - 1).coerceAtLeast(0))
+                    val totalWeight = activeWeight + (count - 1).coerceAtLeast(0)
+                    val unitW = 1f / totalWeight
+                    val left = safeIdx * unitW
+                    return left to (left + unitW * activeWeight)
+                }
+
+                val initialBounds = remember(tabs.size) {
+                    tabFractionBounds(selectedIndex, targetActiveWeight, tabCount)
+                }
+                val pillLeftFrac = remember { Animatable(initialBounds.first) }
+                val pillRightFrac = remember { Animatable(initialBounds.second) }
+                val pillPulseY = remember { Animatable(1f) }
+                var pillInitialized by remember { mutableStateOf(false) }
+
+                LaunchedEffect(selectedIndex, showLabels, tabCount) {
+                    val (targetLeft, targetRight) = tabFractionBounds(selectedIndex, targetActiveWeight, tabCount)
+                    if (!pillInitialized) {
+                        pillLeftFrac.snapTo(targetLeft)
+                        pillRightFrac.snapTo(targetRight)
+                        pillPulseY.snapTo(1f)
+                        pillInitialized = true
+                    } else {
+                        val movingRight = targetLeft >= pillLeftFrac.value
+                        val leadingSpec = spring<Float>(dampingRatio = 0.70f, stiffness = 560f)
+                        val trailingSpec = spring<Float>(dampingRatio = 0.66f, stiffness = 290f)
+                        launch {
+                            pillLeftFrac.animateTo(
+                                targetLeft,
+                                animationSpec = if (movingRight) trailingSpec else leadingSpec
+                            )
+                        }
+                        launch {
+                            pillRightFrac.animateTo(
+                                targetRight,
+                                animationSpec = if (movingRight) leadingSpec else trailingSpec
+                            )
+                        }
+                        launch {
+                            pillPulseY.snapTo(0.88f)
+                            pillPulseY.animateTo(
+                                1f,
+                                animationSpec = spring(dampingRatio = 0.50f, stiffness = 420f)
+                            )
+                        }
+                    }
+                }
+
+                val pillTopColor = if (colors.isDark) {
+                    colors.accentCrimson.copy(alpha = 0.24f)
+                } else {
+                    colors.accentCrimson.copy(alpha = 0.16f)
+                }
+                val pillBottomColor = if (colors.isDark) {
+                    colors.accentCrimson.copy(alpha = 0.14f)
+                } else {
+                    colors.accentCrimson.copy(alpha = 0.09f)
+                }
+                val pillBorderColor = if (colors.isDark) {
+                    colors.accentCrimson.copy(alpha = 0.42f)
+                } else {
+                    colors.accentCrimson.copy(alpha = 0.30f)
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(pillHeight)
                         .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    tabs.forEach { tab ->
-                        val selected = selectedIndex == tab.index
-                        val iconScale = remember { Animatable(1f) }
-                        val iconTilt = remember { Animatable(0f) }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .drawBehind {
+                                val leftPx = (pillLeftFrac.value.coerceIn(0f, 1f)) * size.width
+                                val rightPx = (pillRightFrac.value.coerceIn(0f, 1f)) * size.width
+                                val drawW = (rightPx - leftPx).coerceAtLeast(0f)
+                                if (drawW > 2f) {
+                                    val baseVPad = 6.dp.toPx()
+                                    val maxH = (size.height - baseVPad * 2f).coerceAtLeast(4f)
+                                    val drawH = (maxH * pillPulseY.value).coerceAtLeast(4f)
+                                    val topPx = (size.height - drawH) * 0.5f
+                                    val radiusPx = drawH * 0.5f
+                                    val corner = CornerRadius(radiusPx, radiusPx)
+                                    val topLeft = Offset(leftPx, topPx)
+                                    val pillSize = Size(drawW, drawH)
 
-                        LaunchedEffect(selected) {
-                            if (selected) {
-                                iconScale.snapTo(0.84f)
-                                iconTilt.snapTo(-8f)
-                                launch {
-                                    iconScale.animateTo(
-                                        1.18f,
-                                        animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f)
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(pillTopColor, pillBottomColor),
+                                            startY = topPx,
+                                            endY = topPx + drawH
+                                        ),
+                                        topLeft = topLeft,
+                                        size = pillSize,
+                                        cornerRadius = corner
                                     )
-                                    iconScale.animateTo(
-                                        1f,
-                                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f)
+                                    drawRoundRect(
+                                        color = pillBorderColor,
+                                        topLeft = topLeft,
+                                        size = pillSize,
+                                        cornerRadius = corner,
+                                        style = Stroke(width = 1.dp.toPx())
                                     )
                                 }
-                                launch {
-                                    iconTilt.animateTo(
-                                        0f,
-                                        animationSpec = spring(dampingRatio = 0.5f, stiffness = 360f)
-                                    )
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        tabs.forEach { tab ->
+                            val selected = selectedIndex == tab.index
+                            val tabWeight by animateFloatAsState(
+                                targetValue = if (selected) targetActiveWeight else 1f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                                label = "tabWeight"
+                            )
+                            val iconScale = remember { Animatable(1f) }
+                            val iconTilt = remember { Animatable(0f) }
+
+                            LaunchedEffect(selected) {
+                                if (selected) {
+                                    iconScale.snapTo(0.84f)
+                                    iconTilt.snapTo(-8f)
+                                    launch {
+                                        iconScale.animateTo(
+                                            1.18f,
+                                            animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f)
+                                        )
+                                        iconScale.animateTo(
+                                            1f,
+                                            animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f)
+                                        )
+                                    }
+                                    launch {
+                                        iconTilt.animateTo(
+                                            0f,
+                                            animationSpec = spring(dampingRatio = 0.5f, stiffness = 360f)
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        val tint by animateColorAsState(
-                            targetValue = if (selected) colors.accentCrimson else colors.textMuted,
-                            animationSpec = tween(180),
-                            label = "tabTint"
-                        )
-                        val pillBgAlpha by animateFloatAsState(
-                            targetValue = if (selected) 0.16f else 0f,
-                            animationSpec = tween(180),
-                            label = "tabBg"
-                        )
+                            val iconTint by animateColorAsState(
+                                targetValue = if (selected) colors.accentCrimson else colors.textMuted,
+                                animationSpec = tween(180),
+                                label = "tabIconTint"
+                            )
+                            val labelColor = if (colors.isDark) colors.textPrimary else colors.accentCrimson
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(colors.accentCrimson.copy(alpha = pillBgAlpha))
-                                .testTag(tab.tag)
-                                .combinedClickable(
-                                    onClick = {
-                                        shortcutTabIndex = null
-                                        if (menuExpanded) onDismissMenu()
-                                        onSelectTab(tab.index)
-                                    },
-                                    onLongClick = {
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (menuExpanded) onDismissMenu()
-                                        shortcutTabIndex = if (shortcutTabIndex == tab.index) null else tab.index
-                                    }
-                                )
-                                .padding(vertical = 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
-                                    contentDescription = tab.label,
-                                    tint = tint,
-                                    modifier = Modifier
-                                        .size(if (isCondensed && !menuExpanded) 22.dp else 21.dp)
-                                        .scale(iconScale.value)
-                                        .rotate(iconTilt.value)
-                                )
-                                AnimatedVisibility(
-                                    visible = !isCondensed || menuExpanded,
-                                    enter = fadeIn(tween(150)) + expandVertically(),
-                                    exit = fadeOut(tween(110)) + shrinkVertically()
-                                ) {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 11.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        ),
-                                        color = tint,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                            Box(
+                                modifier = Modifier
+                                    .weight(tabWeight)
+                                    .fillMaxHeight()
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .testTag(tab.tag)
+                                    .combinedClickable(
+                                        onClick = {
+                                            shortcutTabIndex = null
+                                            if (menuExpanded) onDismissMenu()
+                                            onSelectTab(tab.index)
+                                        },
+                                        onLongClick = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            if (menuExpanded) onDismissMenu()
+                                            shortcutTabIndex = if (shortcutTabIndex == tab.index) null else tab.index
+                                        }
                                     )
+                                    .padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) tab.activeIcon else tab.inactiveIcon,
+                                        contentDescription = tab.label,
+                                        tint = iconTint,
+                                        modifier = Modifier
+                                            .size(if (isCondensed && !menuExpanded) 22.dp else 21.dp)
+                                            .scale(iconScale.value)
+                                            .rotate(iconTilt.value)
+                                    )
+                                    AnimatedVisibility(
+                                        visible = selected && showLabels,
+                                        enter = fadeIn(tween(170, easing = FastOutSlowInEasing)) +
+                                            expandHorizontally(
+                                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+                                                expandFrom = Alignment.Start
+                                            ),
+                                        exit = fadeOut(tween(110, easing = FastOutSlowInEasing)) +
+                                            shrinkHorizontally(
+                                                animationSpec = tween(140, easing = FastOutSlowInEasing),
+                                                shrinkTowards = Alignment.Start
+                                            )
+                                    ) {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = labelColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(start = 6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
