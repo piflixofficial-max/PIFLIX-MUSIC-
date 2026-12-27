@@ -621,9 +621,9 @@ private fun AuthenticatedAppShell(
                                 icon = { Icon(item.icon, contentDescription = stringResource(item.labelRes)) },
                                 label = { Text(stringResource(item.labelRes), style = MaterialTheme.typography.labelSmall) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = colors.accentCrimson,
+                                    selectedIconColor = Color.White,
                                     selectedTextColor = colors.accentCrimson,
-                                    indicatorColor = colors.accentCrimson.copy(alpha = 0.16f),
+                                    indicatorColor = colors.accentCrimson,
                                     unselectedIconColor = colors.textMuted,
                                     unselectedTextColor = colors.textMuted
                                 ),
@@ -868,7 +868,6 @@ private fun AuthenticatedAppShell(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.42f))
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,

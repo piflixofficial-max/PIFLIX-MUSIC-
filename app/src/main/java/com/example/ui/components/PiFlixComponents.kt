@@ -6,6 +6,7 @@ import com.example.PerformanceTier
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -74,7 +75,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -82,11 +85,14 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -535,7 +541,7 @@ fun ClayPanel(
     val isLowTier = perfTier == PerformanceTier.LOW
 
     val containerColor = if (elevated) colors.cardElevated else colors.cardSurface
-    val hairlineTint = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val hairlineTint = colors.borderHighlight
     
     val baseModifier = if (elevated && !isLowTier) {
         modifier.shadow(
@@ -575,17 +581,11 @@ fun ClayInsetBox(
     content: @Composable () -> Unit
 ) {
     val colors = PiFlixTheme.colors
-    val insetBorder = Brush.linearGradient(
-        colors = listOf(
-            colors.borderShadow.copy(alpha = 0.55f),
-            colors.borderHighlight.copy(alpha = 0.50f)
-        )
-    )
     Box(
         modifier = modifier
             .clip(shape)
             .background(colors.backgroundDeep)
-            .border(width = 1.dp, brush = insetBorder, shape = shape)
+            .border(width = 1.dp, color = colors.borderHighlight, shape = shape)
     ) {
         content()
     }
@@ -765,13 +765,14 @@ fun TerminalBadge(
     filled: Boolean = false,
     maxLines: Int = 1
 ) {
-    val bg = if (filled) accent else accent.copy(alpha = 0.13f)
+    val colors = PiFlixTheme.colors
+    val bg = if (filled) accent else colors.cardElevated
     val fg = if (filled) Color.White else accent
     Surface(
         modifier = modifier,
         color = bg,
         shape = RoundedCornerShape(8.dp),
-        border = if (filled) null else BorderStroke(1.dp, accent.copy(alpha = 0.38f))
+        border = if (filled) null else BorderStroke(1.dp, accent)
     ) {
         Text(
             text = text,
@@ -794,7 +795,7 @@ fun TrackArtwork(
 ) {
     val colors = PiFlixTheme.colors
     val context = LocalContext.current
-    val hairline = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val hairline = colors.borderHighlight
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
@@ -805,7 +806,7 @@ fun TrackArtwork(
         Icon(
             imageVector = Icons.Default.MusicNote,
             contentDescription = null,
-            tint = colors.textMuted.copy(alpha = 0.45f),
+            tint = colors.textDim,
             modifier = Modifier.size(24.dp)
         )
         if (!model.isNullOrBlank()) {
@@ -835,7 +836,7 @@ fun CollageArtwork(
 ) {
     val colors = PiFlixTheme.colors
     val context = LocalContext.current
-    val hairline = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val hairline = colors.borderHighlight
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
@@ -847,7 +848,7 @@ fun CollageArtwork(
             Icon(
                 imageVector = Icons.Default.Album,
                 contentDescription = null,
-                tint = colors.accentCrimson.copy(alpha = 0.65f),
+                tint = colors.accentCrimson,
                 modifier = Modifier.size(34.dp)
             )
         } else if (posters.size < 4) {
@@ -941,11 +942,7 @@ fun TrackRowItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    if (isPlayingCurrent) {
-                        colors.accentCrimson.copy(alpha = if (colors.isDark) 0.10f else 0.06f)
-                    } else {
-                        Color.Transparent
-                    }
+                    if (isPlayingCurrent) colors.cardElevated else Color.Transparent
                 )
                 .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -1192,3 +1189,124 @@ private fun SheetActionItem(
         )
     }
 }
+
+/**
+ * 100% opaque segmented pill track with a GPU-drawn elastic sliding crimson capsule,
+ * matching the feel of the FloatingPillNavigationBar across Player tabs and Stats/Party toggle.
+ */
+@Composable
+fun ElasticSegmentedPill(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    tagPrefix: String = "seg_pill",
+    testTags: List<String>? = null
+) {
+    val colors = PiFlixTheme.colors
+    val count = labels.size.coerceAtLeast(1)
+    val safeIndex = selectedIndex.coerceIn(0, count - 1)
+    val unit = 1f / count.toFloat()
+
+    val leftFrac = remember { Animatable(safeIndex * unit) }
+    val rightFrac = remember { Animatable((safeIndex + 1) * unit) }
+    val pulseY = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+
+    LaunchedEffect(safeIndex, count) {
+        val targetLeft = safeIndex * unit
+        val targetRight = targetLeft + unit
+        if (!initialized) {
+            leftFrac.snapTo(targetLeft)
+            rightFrac.snapTo(targetRight)
+            pulseY.snapTo(1f)
+            initialized = true
+        } else {
+            val movingRight = targetLeft >= leftFrac.value
+            val leadingSpec = spring<Float>(dampingRatio = 0.72f, stiffness = 540f)
+            val trailingSpec = spring<Float>(dampingRatio = 0.68f, stiffness = 290f)
+            launch {
+                leftFrac.animateTo(
+                    targetLeft,
+                    animationSpec = if (movingRight) trailingSpec else leadingSpec
+                )
+            }
+            launch {
+                rightFrac.animateTo(
+                    targetRight,
+                    animationSpec = if (movingRight) leadingSpec else trailingSpec
+                )
+            }
+            launch {
+                pulseY.snapTo(0.90f)
+                pulseY.animateTo(
+                    1f,
+                    animationSpec = spring(dampingRatio = 0.52f, stiffness = 420f)
+                )
+            }
+        }
+    }
+
+    val pillColor = colors.accentCrimson
+
+    Surface(
+        shape = CircleShape,
+        color = colors.cardSurface,
+        border = BorderStroke(1.dp, colors.borderHighlight),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                .drawBehind {
+                    val leftPx = leftFrac.value.coerceIn(0f, 1f) * size.width
+                    val rightPx = rightFrac.value.coerceIn(0f, 1f) * size.width
+                    val drawW = (rightPx - leftPx).coerceAtLeast(0f)
+                    if (drawW > 2f) {
+                        val drawH = (size.height * pulseY.value).coerceAtLeast(4f)
+                        val topPx = (size.height - drawH) * 0.5f
+                        val radius = drawH * 0.5f
+                        drawRoundRect(
+                            color = pillColor,
+                            topLeft = Offset(leftPx, topPx),
+                            size = Size(drawW, drawH),
+                            cornerRadius = CornerRadius(radius, radius)
+                        )
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            labels.forEachIndexed { idx, label ->
+                val isSelected = idx == safeIndex
+                val textColor by animateColorAsState(
+                    targetValue = if (isSelected) Color.White else colors.textMuted,
+                    animationSpec = tween(160),
+                    label = "segPillText"
+                )
+                val tag = testTags?.getOrNull(idx) ?: "${tagPrefix}_$idx"
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .testTag(tag)
+                        .clickable { onSelect(idx) }
+                        .padding(horizontal = 4.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+

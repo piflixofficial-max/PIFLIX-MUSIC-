@@ -33,7 +33,9 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.foundation.border
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -182,101 +184,115 @@ fun HomeScreen(
         ) {
             item(key = "home_header", contentType = "home_header") {
                 AnimatedEntranceItem(index = 0) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        // Greeting row with circular avatar initial + wordmark
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            PiFlixWordmark(height = 28.dp)
-                            if (username.isNotBlank()) {
-                                ClayInsetBox(shape = RoundedCornerShape(8.dp)) {
-                                    Text(
-                                        text = "@$username",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.accentCopperBright,
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.cardElevated)
+                                    .border(1.5.dp, colors.accentCrimson, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = username.take(1).uppercase().ifBlank { "P" },
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.accentCrimson
+                                )
                             }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Good to see you,",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textMuted,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = username.ifBlank { "Listener" },
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            PiFlixWordmark(height = 24.dp)
                         }
 
-                        CollapsingLargeEditorialTitle(
-                            title = stringResource(R.string.home_banner_title),
-                            listState = listState
-                        )
+                        // Bold editorial headline
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "Your music. Your flow.",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accentCopperBright
+                            )
+                            CollapsingLargeEditorialTitle(
+                                title = "Listen to what moves you",
+                                listState = listState
+                            )
+                        }
 
-                        val actionsRowState = rememberLazyListState()
-                        val quickPillsRowState = rememberLazyListState()
-
-                        LazyRow(
-                            state = actionsRowState,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        // Opaque pill search-jump bar with trailing solid Shuffle CTA pill
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .fadingHorizontalEdges(actionsRowState)
+                                .defaultMinSize(minHeight = 56.dp)
+                                .clip(CircleShape)
+                                .testTag("home_mount_audio_btn")
+                                .tactileClickable(pressedScale = 0.985f, onClick = onOpenAudioHub),
+                            shape = CircleShape,
+                            color = colors.cardSurface,
+                            border = BorderStroke(1.dp, colors.borderHighlight)
                         ) {
-                            item(key = "btn_shuffle", contentType = "action_btn") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = stringResource(R.string.search_tracks_hint),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Button(
                                     onClick = onShuffleAll,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = colors.accentCrimson,
                                         contentColor = Color.White
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    shape = CircleShape,
                                     modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
+                                        .defaultMinSize(minHeight = 44.dp)
                                         .testTag("home_shuffle_all_btn")
                                 ) {
-                                    Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = "Shuffle All",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1
+                                    Icon(
+                                        imageVector = Icons.Default.Shuffle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                }
-                            }
-                            item(key = "btn_audio_hub", contentType = "action_btn") {
-                                Button(
-                                    onClick = onOpenAudioHub,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.cardElevated,
-                                        contentColor = colors.textPrimary
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("home_mount_audio_btn")
-                                ) {
-                                    Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = stringResource(R.string.module_audio_hub),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                            item(key = "btn_playlists", contentType = "action_btn") {
-                                Button(
-                                    onClick = onOpenPlaylists,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.accentCopper.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
-                                        contentColor = colors.accentCopperBright
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier
-                                        .defaultMinSize(minHeight = 48.dp)
-                                        .testTag("home_playlists_jump_btn")
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(R.string.module_playlists),
+                                        text = "Shuffle",
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1
                                     )
@@ -284,6 +300,7 @@ fun HomeScreen(
                             }
                         }
 
+                        val quickPillsRowState = rememberLazyListState()
                         LazyRow(
                             state = quickPillsRowState,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -291,6 +308,15 @@ fun HomeScreen(
                                 .fillMaxWidth()
                                 .fadingHorizontalEdges(quickPillsRowState)
                         ) {
+                            item(key = "pill_playlists", contentType = "quick_pill") {
+                                HomeQuickPill(
+                                    icon = Icons.AutoMirrored.Filled.QueueMusic,
+                                    label = stringResource(R.string.module_playlists),
+                                    accent = colors.accentCopperBright,
+                                    tag = "home_playlists_jump_btn",
+                                    onClick = onOpenPlaylists
+                                )
+                            }
                             item(key = "pill_liked", contentType = "quick_pill") {
                                 HomeQuickPill(
                                     icon = Icons.Default.Favorite,
@@ -622,10 +648,15 @@ fun HomeScreen(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomEnd)
                                                     .padding(6.dp)
-                                                    .size(34.dp)
+                                                    .size(36.dp)
                                                     .background(
-                                                        if (isCurrent) colors.cardSurface.copy(alpha = 0.92f) else colors.accentCrimson,
-                                                        RoundedCornerShape(10.dp)
+                                                        if (isCurrent) colors.cardElevated else colors.accentCrimson,
+                                                        CircleShape
+                                                    )
+                                                    .border(
+                                                        1.dp,
+                                                        if (isCurrent) colors.accentCrimson else Color.Transparent,
+                                                        CircleShape
                                                     ),
                                                 contentAlignment = Alignment.Center
                                             ) {
@@ -787,14 +818,14 @@ private fun HomeQuickPill(
     onClick: () -> Unit
 ) {
     val colors = PiFlixTheme.colors
-    val hairline = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val hairline = colors.borderHighlight
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = CircleShape,
         color = colors.cardSurface,
         border = BorderStroke(1.dp, hairline),
         modifier = Modifier
-            .defaultMinSize(minHeight = 44.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .defaultMinSize(minHeight = 48.dp)
+            .clip(CircleShape)
             .testTag(tag)
             .tactileClickable(pressedScale = 0.95f, onClick = onClick)
     ) {

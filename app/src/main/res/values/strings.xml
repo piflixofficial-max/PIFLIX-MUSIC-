@@ -127,6 +127,10 @@
     <string name="lufs_norm_badge">LUFS</string>
     <string name="lyrics_sync_btn">Sync to Audio</string>
     <string name="lyrics_refresh_btn">Refresh Lyrics</string>
+    <string name="lyrics_options_cd">Lyrics options</string>
+    <string name="lyrics_status_synced">Synced Lyrics</string>
+    <string name="lyrics_status_plain">Plain Lyrics</string>
+    <string name="lyrics_back_to_deck_cd">Back to player</string>
     <string name="lyrics_generating">Generating time-synced lyrics on server...</string>
     <string name="lyrics_instrumental">Instrumental track — no lyrics detected.</string>
     <string name="lyrics_not_found">No lyrics available for this track yet.</string>

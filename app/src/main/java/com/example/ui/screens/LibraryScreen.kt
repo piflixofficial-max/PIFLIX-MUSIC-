@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -140,121 +141,119 @@ fun LibraryScreen(
                 }
             }
 
-            // Recessed filter & sort clay strip
+            // Clean opaque pill filter & sort rows directly on canvas
             item(key = "lib_filters") {
                 AnimatedEntranceItem(index = 1) {
-                    ClayInsetBox(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp)
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        val filterScrollState = rememberScrollState()
+                        Row(
+                            modifier = Modifier
+                                .fadingHorizontalEdges(filterScrollState)
+                                .horizontalScroll(filterScrollState),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val filterScrollState = rememberScrollState()
+                            FilterChip(
+                                selected = state.filter == LibraryFilter.ALL,
+                                onClick = { onFilterChange(LibraryFilter.ALL) },
+                                shape = CircleShape,
+                                label = { Text(stringResource(R.string.filter_all_tracks), style = chipTextStyle, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = colors.cardSurface,
+                                    labelColor = colors.textMuted,
+                                    selectedContainerColor = colors.accentCrimson,
+                                    selectedLabelColor = Color.White
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = state.filter == LibraryFilter.ALL,
+                                    borderColor = colors.borderHighlight,
+                                    selectedBorderColor = Color.Transparent
+                                ),
+                                modifier = Modifier.testTag("library_filter_all")
+                            )
+                            FilterChip(
+                                selected = state.filter == LibraryFilter.LIKED,
+                                onClick = { onFilterChange(LibraryFilter.LIKED) },
+                                shape = CircleShape,
+                                label = { Text(stringResource(R.string.filter_liked), style = chipTextStyle, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = colors.cardSurface,
+                                    labelColor = colors.textMuted,
+                                    selectedContainerColor = colors.accentCrimson,
+                                    selectedLabelColor = Color.White
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = state.filter == LibraryFilter.LIKED,
+                                    borderColor = colors.borderHighlight,
+                                    selectedBorderColor = Color.Transparent
+                                ),
+                                modifier = Modifier.testTag("library_filter_liked")
+                            )
+                            FilterChip(
+                                selected = state.filter == LibraryFilter.OFFLINE,
+                                onClick = { onFilterChange(LibraryFilter.OFFLINE) },
+                                shape = CircleShape,
+                                label = { Text("${stringResource(R.string.filter_offline)} (${state.offlineIds.size})", style = chipTextStyle, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = colors.cardSurface,
+                                    labelColor = colors.textMuted,
+                                    selectedContainerColor = colors.accentCrimson,
+                                    selectedLabelColor = Color.White
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = state.filter == LibraryFilter.OFFLINE,
+                                    borderColor = colors.borderHighlight,
+                                    selectedBorderColor = Color.Transparent
+                                ),
+                                modifier = Modifier.testTag("library_filter_offline")
+                            )
+                        }
+
+                        AnimatedVisibility(
+                            visible = state.filter != LibraryFilter.OFFLINE,
+                            enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) +
+                                fadeIn(tween(180, easing = FastOutSlowInEasing)),
+                            exit = shrinkVertically(tween(130, easing = FastOutSlowInEasing)) +
+                                fadeOut(tween(110, easing = FastOutSlowInEasing))
+                        ) {
+                            val sortScrollState = rememberScrollState()
                             Row(
                                 modifier = Modifier
-                                    .fadingHorizontalEdges(filterScrollState)
-                                    .horizontalScroll(filterScrollState),
+                                    .fadingHorizontalEdges(sortScrollState)
+                                    .horizontalScroll(sortScrollState),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FilterChip(
-                                    selected = state.filter == LibraryFilter.ALL,
-                                    onClick = { onFilterChange(LibraryFilter.ALL) },
-                                    label = { Text(stringResource(R.string.filter_all_tracks), style = chipTextStyle, maxLines = 1) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = colors.cardSurface,
-                                        labelColor = colors.textMuted,
-                                        selectedContainerColor = colors.accentCrimson,
-                                        selectedLabelColor = Color.White
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = state.filter == LibraryFilter.ALL,
-                                        borderColor = colors.borderHighlight,
-                                        selectedBorderColor = Color.Transparent
-                                    ),
-                                    modifier = Modifier.testTag("library_filter_all")
-                                )
-                                FilterChip(
-                                    selected = state.filter == LibraryFilter.LIKED,
-                                    onClick = { onFilterChange(LibraryFilter.LIKED) },
-                                    label = { Text(stringResource(R.string.filter_liked), style = chipTextStyle, maxLines = 1) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = colors.cardSurface,
-                                        labelColor = colors.textMuted,
-                                        selectedContainerColor = colors.accentCrimson,
-                                        selectedLabelColor = Color.White
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = state.filter == LibraryFilter.LIKED,
-                                        borderColor = colors.borderHighlight,
-                                        selectedBorderColor = Color.Transparent
-                                    ),
-                                    modifier = Modifier.testTag("library_filter_liked")
-                                )
-                                FilterChip(
-                                    selected = state.filter == LibraryFilter.OFFLINE,
-                                    onClick = { onFilterChange(LibraryFilter.OFFLINE) },
-                                    label = { Text("${stringResource(R.string.filter_offline)} (${state.offlineIds.size})", style = chipTextStyle, maxLines = 1) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        containerColor = colors.cardSurface,
-                                        labelColor = colors.textMuted,
-                                        selectedContainerColor = colors.accentCrimson,
-                                        selectedLabelColor = Color.White
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
-                                        selected = state.filter == LibraryFilter.OFFLINE,
-                                        borderColor = colors.borderHighlight,
-                                        selectedBorderColor = Color.Transparent
-                                    ),
-                                    modifier = Modifier.testTag("library_filter_offline")
-                                )
-                            }
-
-                            AnimatedVisibility(
-                                visible = state.filter != LibraryFilter.OFFLINE,
-                                enter = expandVertically(tween(200, easing = FastOutSlowInEasing)) +
-                                    fadeIn(tween(180, easing = FastOutSlowInEasing)),
-                                exit = shrinkVertically(tween(130, easing = FastOutSlowInEasing)) +
-                                    fadeOut(tween(110, easing = FastOutSlowInEasing))
-                            ) {
-                                val sortScrollState = rememberScrollState()
-                                Row(
-                                    modifier = Modifier
-                                        .fadingHorizontalEdges(sortScrollState)
-                                        .horizontalScroll(sortScrollState),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    LibrarySort.entries.forEach { sortOption ->
-                                        val selected = state.sort == sortOption
-                                        FilterChip(
+                                LibrarySort.entries.forEach { sortOption ->
+                                    val selected = state.sort == sortOption
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { onSortChange(sortOption) },
+                                        shape = CircleShape,
+                                        label = {
+                                            Text(
+                                                text = sortOption.label,
+                                                style = chipTextStyle,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            containerColor = colors.cardSurface,
+                                            labelColor = colors.textMuted,
+                                            selectedContainerColor = colors.accentCopper,
+                                            selectedLabelColor = Color.White
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
                                             selected = selected,
-                                            onClick = { onSortChange(sortOption) },
-                                            label = {
-                                                Text(
-                                                    text = sortOption.label,
-                                                    style = chipTextStyle,
-                                                    maxLines = 1
-                                                )
-                                            },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                containerColor = colors.cardSurface,
-                                                labelColor = colors.textMuted,
-                                                selectedContainerColor = colors.accentCopper,
-                                                selectedLabelColor = Color.White
-                                            ),
-                                            border = FilterChipDefaults.filterChipBorder(
-                                                enabled = true,
-                                                selected = selected,
-                                                borderColor = colors.borderHighlight,
-                                                selectedBorderColor = Color.Transparent
-                                            ),
-                                            modifier = Modifier.testTag("library_sort_${sortOption.apiValue}")
-                                        )
-                                    }
+                                            borderColor = colors.borderHighlight,
+                                            selectedBorderColor = Color.Transparent
+                                        ),
+                                        modifier = Modifier.testTag("library_sort_${sortOption.apiValue}")
+                                    )
                                 }
                             }
                         }
@@ -308,7 +307,8 @@ fun LibraryScreen(
                         downloadProgress = state.downloads[track.id],
                         imageLoader = imageLoader,
                         onClick = { onPlayTrack(track) },
-                        onMoreClick = { onMoreOptions(track) }
+                        onMoreClick = { onMoreOptions(track) },
+                        modifier = Modifier.animateItem()
                     )
                 }
             }

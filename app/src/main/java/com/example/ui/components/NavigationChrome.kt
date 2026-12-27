@@ -385,7 +385,7 @@ fun FloatingPillNavigationBar(
         val pivotX = ((idx + 0.5f) / (tabs.size + 1f)).coerceIn(0.15f, 0.85f)
         TransformOrigin(pivotFractionX = pivotX, pivotFractionY = 1f)
     }
-    val hairlineBorder = if (colors.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.08f)
+    val hairlineBorder = colors.borderHighlight
 
     Column(
         modifier = modifier
@@ -515,7 +515,7 @@ fun FloatingPillNavigationBar(
                     )
                 ),
             shape = RoundedCornerShape(30.dp),
-            color = if (colors.isDark) colors.panelSurface.copy(alpha = 0.97f) else colors.cardElevated.copy(alpha = 0.98f),
+            color = if (colors.isDark) colors.panelSurface else colors.cardElevated,
             border = BorderStroke(1.dp, hairlineBorder)
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -645,21 +645,7 @@ fun FloatingPillNavigationBar(
                     }
                 }
 
-                val pillTopColor = if (colors.isDark) {
-                    colors.accentCrimson.copy(alpha = 0.24f)
-                } else {
-                    colors.accentCrimson.copy(alpha = 0.16f)
-                }
-                val pillBottomColor = if (colors.isDark) {
-                    colors.accentCrimson.copy(alpha = 0.14f)
-                } else {
-                    colors.accentCrimson.copy(alpha = 0.09f)
-                }
-                val pillBorderColor = if (colors.isDark) {
-                    colors.accentCrimson.copy(alpha = 0.42f)
-                } else {
-                    colors.accentCrimson.copy(alpha = 0.30f)
-                }
+                val pillFillColor = colors.accentCrimson
 
                 Row(
                     modifier = Modifier
@@ -687,21 +673,10 @@ fun FloatingPillNavigationBar(
                                     val pillSize = Size(drawW, drawH)
 
                                     drawRoundRect(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(pillTopColor, pillBottomColor),
-                                            startY = topPx,
-                                            endY = topPx + drawH
-                                        ),
+                                        color = pillFillColor,
                                         topLeft = topLeft,
                                         size = pillSize,
                                         cornerRadius = corner
-                                    )
-                                    drawRoundRect(
-                                        color = pillBorderColor,
-                                        topLeft = topLeft,
-                                        size = pillSize,
-                                        cornerRadius = corner,
-                                        style = Stroke(width = 1.dp.toPx())
                                     )
                                 }
                             },
@@ -741,11 +716,11 @@ fun FloatingPillNavigationBar(
                             }
 
                             val iconTint by animateColorAsState(
-                                targetValue = if (selected) colors.accentCrimson else colors.textMuted,
+                                targetValue = if (selected) Color.White else colors.textMuted,
                                 animationSpec = tween(180),
                                 label = "tabIconTint"
                             )
-                            val labelColor = if (colors.isDark) colors.textPrimary else colors.accentCrimson
+                            val labelColor = Color.White
 
                             Box(
                                 modifier = Modifier
@@ -819,12 +794,8 @@ fun FloatingPillNavigationBar(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(colors.accentCrimson, colors.accentCopper)
-                                )
-                            )
-                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                            .background(colors.accentCopper)
+                            .border(1.dp, colors.borderHighlight, CircleShape)
                             .testTag("nav_menu_expand_btn")
                             .tactileClickable(pressedScale = 0.92f) {
                                 shortcutTabIndex = null
@@ -870,7 +841,7 @@ fun BottomThumbSearchBar(
                 spotColor = colors.borderShadow
             ),
         shape = RoundedCornerShape(22.dp),
-        color = if (colors.isDark) colors.panelSurface.copy(alpha = 0.97f) else colors.cardElevated.copy(alpha = 0.98f),
+        color = if (colors.isDark) colors.panelSurface else colors.cardElevated,
         border = BorderStroke(1.dp, colors.borderHighlight)
     ) {
         Row(
@@ -1013,7 +984,7 @@ fun PushOverDrawerContainer(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(colors.accentCrimson.copy(alpha = 0.20f))
+                                    .background(colors.cardElevated)
                                     .border(1.dp, colors.accentCrimson, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1096,8 +1067,8 @@ fun PushOverDrawerContainer(
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(colors.accentCrimson.copy(alpha = 0.14f))
-                            .border(1.dp, colors.accentCrimson.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .background(colors.cardElevated)
+                            .border(1.dp, colors.accentCrimson, RoundedCornerShape(14.dp))
                             .testTag("drawer_logout_btn")
                             .clickable {
                                 onClose()
@@ -1134,7 +1105,6 @@ fun PushOverDrawerContainer(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.22f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

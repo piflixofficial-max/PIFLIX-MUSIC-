@@ -2,7 +2,10 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -11,9 +14,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -32,9 +39,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,19 +54,21 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -152,48 +163,17 @@ fun PartyAndStatsScreen(
                 onOpenDrawer = onOpenDrawer
             )
 
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-            ) {
-                SegmentedButton(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = colors.accentCrimson,
-                        activeContentColor = Color.White,
-                        inactiveContainerColor = colors.cardSurface,
-                        inactiveContentColor = colors.textMuted
-                    ),
-                    modifier = Modifier.testTag("segment_stats_btn")
-                ) {
-                    Text(
-                        text = stringResource(R.string.segment_stats),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1
-                    )
-                }
-                SegmentedButton(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    colors = SegmentedButtonDefaults.colors(
-                        activeContainerColor = colors.accentCrimson,
-                        activeContentColor = Color.White,
-                        inactiveContainerColor = colors.cardSurface,
-                        inactiveContentColor = colors.textMuted
-                    ),
-                    modifier = Modifier.testTag("segment_party_btn")
-                ) {
-                    Text(
-                        text = stringResource(R.string.segment_party),
-                        style = MaterialTheme.typography.labelLarge,
-                        maxLines = 1
-                    )
-                }
-            }
+            // Opaque elastic sliding pill-track segmented toggle
+            com.example.ui.components.ElasticSegmentedPill(
+                labels = listOf(
+                    stringResource(R.string.segment_stats),
+                    stringResource(R.string.segment_party)
+                ),
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+                testTags = listOf("segment_stats_btn", "segment_party_btn"),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
 
             AnimatedContent(
                 targetState = selectedTab,
@@ -225,13 +205,61 @@ fun PartyAndStatsScreen(
                     ) {
                         item(key = "stats_hdr") {
                             AnimatedEntranceItem(index = 0) {
-                                CollapsingLargeEditorialTitle(
-                                    title = stringResource(R.string.module_stats),
-                                    eyebrow = "LISTENING ANALYTICS",
-                                    trailingBadge = partyState.activeParty?.code,
-                                    badgeAccent = colors.accentGreen,
-                                    listState = statsListState
-                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 8.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    val ringScale = remember { Animatable(0.76f) }
+                                    LaunchedEffect(Unit) {
+                                        ringScale.animateTo(
+                                            1f,
+                                            animationSpec = spring(dampingRatio = 0.62f, stiffness = 280f)
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(104.dp)
+                                            .graphicsLayer {
+                                                val s = ringScale.value
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                            .clip(CircleShape)
+                                            .background(colors.panelSurface)
+                                            .border(1.dp, colors.borderHighlight, CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(76.dp)
+                                                .clip(CircleShape)
+                                                .background(colors.cardElevated)
+                                                .border(2.dp, colors.accentCrimson, CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.BarChart,
+                                                contentDescription = null,
+                                                tint = colors.accentCrimson,
+                                                modifier = Modifier.size(34.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Text(
+                                        text = stringResource(R.string.module_stats),
+                                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.textPrimary
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "LISTENING ANALYTICS · ${statsState.period.label.uppercase(Locale.US)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.accentCopperBright
+                                    )
+                                }
                             }
                         }
 
@@ -249,6 +277,7 @@ fun PartyAndStatsScreen(
                                         FilterChip(
                                             selected = selected,
                                             onClick = { onSelectStatsPeriod(period) },
+                                            shape = CircleShape,
                                             label = {
                                                 Text(
                                                     text = period.label,
@@ -293,19 +322,19 @@ fun PartyAndStatsScreen(
                                         ) {
                                             StatMetricCard(
                                                 label = stringResource(R.string.stat_total_plays),
-                                                value = stats.totalPlays.toString(),
+                                                targetValue = stats.totalPlays,
                                                 accent = colors.accentCrimson,
                                                 modifier = Modifier.weight(1f)
                                             )
                                             StatMetricCard(
                                                 label = stringResource(R.string.stat_unique_songs),
-                                                value = stats.uniqueSongs.toString(),
+                                                targetValue = stats.uniqueSongs,
                                                 accent = colors.accentCopperBright,
                                                 modifier = Modifier.weight(1f)
                                             )
                                             StatMetricCard(
                                                 label = stringResource(R.string.stat_minutes),
-                                                value = stats.minutes.toString(),
+                                                targetValue = stats.minutes,
                                                 accent = colors.accentGreen,
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -330,20 +359,29 @@ fun PartyAndStatsScreen(
                                         index = idx.coerceAtMost(6),
                                         modifier = Modifier.animateItem()
                                     ) {
-                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                                             Row(
-                                                modifier = Modifier.padding(14.dp),
+                                                modifier = Modifier.padding(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = String.format(Locale.US, "%02d", idx + 1),
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontFamily = MonoFontFamily,
-                                                        fontWeight = FontWeight.Bold
-                                                    ),
-                                                    color = colors.accentCrimson,
-                                                    modifier = Modifier.width(30.dp)
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(CircleShape)
+                                                        .background(colors.cardElevated)
+                                                        .border(1.dp, colors.borderHighlight, CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = String.format(Locale.US, "%02d", idx + 1),
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontFamily = MonoFontFamily,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = colors.accentCrimson
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(12.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
                                                         text = song.title,
@@ -384,20 +422,29 @@ fun PartyAndStatsScreen(
                                         index = idx.coerceAtMost(6),
                                         modifier = Modifier.animateItem()
                                     ) {
-                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
                                             Row(
-                                                modifier = Modifier.padding(14.dp),
+                                                modifier = Modifier.padding(12.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Text(
-                                                    text = String.format(Locale.US, "%02d", idx + 1),
-                                                    style = MaterialTheme.typography.labelMedium.copy(
-                                                        fontFamily = MonoFontFamily,
-                                                        fontWeight = FontWeight.Bold
-                                                    ),
-                                                    color = colors.accentCopperBright,
-                                                    modifier = Modifier.width(30.dp)
-                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(34.dp)
+                                                        .clip(CircleShape)
+                                                        .background(colors.cardElevated)
+                                                        .border(1.dp, colors.borderHighlight, CircleShape),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = String.format(Locale.US, "%02d", idx + 1),
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontFamily = MonoFontFamily,
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = colors.accentCopperBright
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.width(12.dp))
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
                                                         text = art.artist ?: "Unknown Artist",
@@ -479,11 +526,11 @@ fun PartyAndStatsScreen(
                                                     containerColor = colors.accentCrimson,
                                                     contentColor = Color.White
                                                 ),
-                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-                                                shape = RoundedCornerShape(14.dp),
+                                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                                shape = CircleShape,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .defaultMinSize(minHeight = 52.dp)
                                                     .testTag("party_host_btn")
                                             ) {
                                                 Text(
@@ -508,7 +555,7 @@ fun PartyAndStatsScreen(
                                                     placeholder = { Text(stringResource(R.string.party_code_hint), color = colors.textMuted) },
                                                     singleLine = true,
                                                     colors = inputColors,
-                                                    shape = RoundedCornerShape(14.dp),
+                                                    shape = CircleShape,
                                                     modifier = Modifier
                                                         .weight(1f)
                                                         .testTag("party_join_code_input")
@@ -521,8 +568,8 @@ fun PartyAndStatsScreen(
                                                         containerColor = colors.accentCopper,
                                                         contentColor = Color.White
                                                     ),
-                                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                                    shape = RoundedCornerShape(14.dp),
+                                                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                                                    shape = CircleShape,
                                                     modifier = Modifier
                                                         .defaultMinSize(minHeight = 52.dp)
                                                         .testTag("party_join_btn")
@@ -719,26 +766,44 @@ fun PartyAndStatsScreen(
 @Composable
 private fun StatMetricCard(
     label: String,
-    value: String,
+    targetValue: Int,
     accent: Color,
     modifier: Modifier = Modifier
 ) {
     val colors = PiFlixTheme.colors
-    ClayInsetBox(modifier = modifier, shape = RoundedCornerShape(16.dp)) {
-        Column(modifier = Modifier.padding(12.dp)) {
+    val animatedValue by animateIntAsState(
+        targetValue = targetValue,
+        animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+        label = "statCountUp"
+    )
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        color = colors.cardSurface,
+        border = BorderStroke(1.dp, colors.borderHighlight)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                text = animatedValue.toString(),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum"
+                ),
+                color = colors.textPrimary,
+                maxLines = 1
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = value,
-                style = MaterialTheme.typography.headlineMedium,
-                color = colors.textPrimary,
-                maxLines = 1
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
