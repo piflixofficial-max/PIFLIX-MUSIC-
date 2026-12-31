@@ -181,4 +181,25 @@
     <string name="drawer_theme_label">Clay Theme</string>
     <string name="drawer_refresh_label">Sync Library Index</string>
     <string name="swipe_back_hint">Swipe right anywhere to go back</string>
+
+    <!-- Android Auto -->
+    <string name="car_tab_home">Home</string>
+    <string name="car_tab_library">Library</string>
+    <string name="car_tab_playlists">Playlists</string>
+    <string name="car_tab_offline">Offline</string>
+    <string name="car_sign_in_prompt">Sign in to Pflix Music on your phone</string>
+    <string name="car_sign_in_action">Open Phone</string>
+    <string name="car_continue_listening">Continue Listening</string>
+    <string name="car_smart_mixes">Smart Mixes</string>
+    <string name="car_recently_added">Recently Added</string>
+    <string name="car_popular_songs">Popular Songs</string>
+    <string name="car_all_songs">All Songs</string>
+    <string name="car_liked_songs">Liked Songs</string>
+    <string name="car_user_playlists">Your Playlists</string>
+    <string name="car_offline_empty">No offline tracks saved yet</string>
+    <string name="car_playlists_empty">No playlists available yet</string>
+    <string name="car_liked_empty">No liked songs yet</string>
+    <string name="car_load_error">Unable to load music right now</string>
+    <string name="car_item_not_found">Item not found</string>
+    <string name="car_track_count">%1$d tracks</string>
 </resources>

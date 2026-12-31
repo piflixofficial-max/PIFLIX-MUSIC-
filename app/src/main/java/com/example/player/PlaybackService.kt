@@ -4,26 +4,31 @@ import android.app.PendingIntent
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
 import com.example.PiFlixApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
+    private var mediaLibrarySession: MediaLibrarySession? = null
+    private var bitmapLoader: AuthenticatedBitmapLoader? = null
+    private var wrappedPlayer: QueueAwareForwardingPlayer? = null
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate() {
         super.onCreate()
         val app = applicationContext as PiFlixApplication
         val controller = app.container.playerController
+        val repository = app.container.repository
         val initialPlayer = controller.getPlaybackPlayer()
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
@@ -36,26 +41,52 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val session = MediaSession.Builder(this, initialPlayer)
+        val loader = AuthenticatedBitmapLoader(this, app.container.networkModule.okHttpClient)
+        bitmapLoader = loader
+
+        val forwarding = QueueAwareForwardingPlayer(initialPlayer, controller)
+        wrappedPlayer = forwarding
+
+        val callback = CarLibrarySessionCallback(
+            context = this,
+            repository = repository,
+            controller = controller,
+            serviceScope = serviceScope,
+            launchAppPendingIntent = sessionPendingIntent
+        )
+
+        val session = MediaLibrarySession.Builder(this, forwarding, callback)
             .setSessionActivity(sessionPendingIntent)
+            .setBitmapLoader(loader)
             .build()
-        mediaSession = session
+        mediaLibrarySession = session
 
         serviceScope.launch {
             controller.activeDeckFlow.collect { deck ->
-                if (deck != null && mediaSession?.player !== deck) {
-                    mediaSession?.player = deck
+                if (deck != null && wrappedPlayer?.wrappedPlayer !== deck) {
+                    val updated = QueueAwareForwardingPlayer(deck, controller)
+                    wrappedPlayer = updated
+                    mediaLibrarySession?.player = updated
                 }
             }
         }
+
+        serviceScope.launch {
+            controller.state
+                .map { Triple(it.queue.size, it.currentIndex, it.resolvedNextIndex != null) }
+                .distinctUntilChanged()
+                .collect {
+                    wrappedPlayer?.notifyAvailableCommandsChanged()
+                }
+        }
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
-        return mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
+        return mediaLibrarySession
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = mediaSession?.player
+        val player = mediaLibrarySession?.player
         if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
             stopSelf()
         }
@@ -63,8 +94,11 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         serviceScope.cancel()
-        mediaSession?.release()
-        mediaSession = null
+        mediaLibrarySession?.release()
+        mediaLibrarySession = null
+        wrappedPlayer = null
+        bitmapLoader?.release()
+        bitmapLoader = null
         super.onDestroy()
     }
 }
