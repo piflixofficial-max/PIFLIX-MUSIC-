@@ -186,6 +186,7 @@ fun PiFlixAppRoot(container: AppContainer) {
                         container = container,
                         username = authed?.username ?: "Member",
                         isDarkTheme = prefs.isDarkTheme,
+                        startInOfflineDownloads = authed?.startInOfflineDownloads == true,
                         libraryVm = libraryVm,
                         playerVm = playerVm,
                         partyStatsVm = partyStatsVm,
@@ -211,6 +212,7 @@ private fun AuthenticatedAppShell(
     container: AppContainer,
     username: String,
     isDarkTheme: Boolean,
+    startInOfflineDownloads: Boolean,
     libraryVm: LibraryViewModel,
     playerVm: PlayerViewModel,
     partyStatsVm: PartyAndStatsViewModel,
@@ -244,7 +246,10 @@ private fun AuthenticatedAppShell(
     var openCreatePlaylistNonce by remember { mutableIntStateOf(0) }
     var openImportUrlNonce by remember { mutableIntStateOf(0) }
 
-    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    val pagerState = rememberPagerState(
+        initialPage = if (startInOfflineDownloads) 3 else 0,
+        pageCount = { 4 }
+    )
 
     val notifLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -252,8 +257,13 @@ private fun AuthenticatedAppShell(
 
     LaunchedEffect(Unit) {
         container.bindMediaSessionService()
-        libraryVm.loadAllInitialData()
-        partyStatsVm.loadStats()
+        if (startInOfflineDownloads) {
+            libraryVm.markOfflineFallback(true)
+            snackbarHostState.showSnackbar(context.getString(R.string.servers_unavailable_downloads))
+        } else {
+            libraryVm.loadAllInitialData()
+            partyStatsVm.loadStats()
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -262,6 +272,17 @@ private fun AuthenticatedAppShell(
             if (!granted) {
                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        container.repository.serverUnavailableEvents.collect {
+            libraryVm.markOfflineFallback(true)
+            navController.popBackStack(MainTabsRoute, inclusive = false)
+            if (pagerState.currentPage != 3) {
+                pagerState.animateScrollToPage(3)
+            }
+            snackbarHostState.showSnackbar(context.getString(R.string.servers_unavailable_downloads))
         }
     }
 

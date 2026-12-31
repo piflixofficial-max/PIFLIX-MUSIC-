@@ -9,6 +9,11 @@ import com.example.DevicePerformance
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.Dispatcher
@@ -27,13 +32,15 @@ import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Pattern
 
 object PiFlixConfig {
-    const val BASE_HOST = "piflixofficial.dpdns.org"
-    const val BASE_URL = "https://piflixofficial.dpdns.org"
-    const val BASE_URL_SLASH = "https://piflixofficial.dpdns.org/"
+    const val BASE_HOST = "piflix-one.vercel.app"
+    const val BASE_URL = "https://piflix-one.vercel.app"
+    const val BASE_URL_SLASH = "https://piflix-one.vercel.app/"
     const val COOKIE_SESSION_SENTINEL = "__cookie_session__"
 
     fun resolveUrl(path: String?): String? {
@@ -72,6 +79,17 @@ class NetworkModule(
     private val csrfTokenRef = AtomicReference<String?>(null)
     private val cookieSessionActive = AtomicBoolean(false)
     private val sessionCookies = ConcurrentHashMap<String, Cookie>()
+    private val lastUnavailableEmitMs = AtomicLong(0L)
+    private val lastReauthEmitMs = AtomicLong(0L)
+    private val lastSuccessAtMs = AtomicLong(0L)
+    private val lastLoginConfirmedAtMs = AtomicLong(0L)
+    private val consecutiveFailures = AtomicInteger(0)
+
+    private val _serverUnavailableEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
+    val serverUnavailableEvents: SharedFlow<Unit> = _serverUnavailableEvents.asSharedFlow()
+
+    private val _reauthRequiredEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 2)
+    val reauthRequiredEvents: SharedFlow<Unit> = _reauthRequiredEvents.asSharedFlow()
 
     fun updateToken(token: String?) {
         val clean = token?.trim()?.takeIf { it.isNotBlank() }
@@ -94,7 +112,7 @@ class NetworkModule(
             sessionCookies["${c.domain}|${c.path}|${c.name}"] = c
         }
         csrfTokenRef.set(csrfToken?.trim()?.takeIf { it.isNotBlank() })
-        cookieSessionActive.set(true)
+        cookieSessionActive.set(cookies.isNotEmpty())
     }
 
     fun activateCookieSessionFromJson(cookiesJson: String, csrfToken: String?) {
@@ -104,14 +122,79 @@ class NetworkModule(
         }
     }
 
+    fun markOnlineConfirmed() {
+        val now = System.currentTimeMillis()
+        consecutiveFailures.set(0)
+        lastSuccessAtMs.set(now)
+        lastLoginConfirmedAtMs.set(now)
+    }
+
     fun clearAuth() {
         tokenRef.set(null)
         cookieSessionActive.set(false)
         sessionCookies.clear()
         csrfTokenRef.set(null)
+        consecutiveFailures.set(0)
+        lastSuccessAtMs.set(0L)
+        lastLoginConfirmedAtMs.set(0L)
     }
 
     fun currentToken(): String? = tokenRef.get()
+
+    private fun recordCoreApiSuccess() {
+        consecutiveFailures.set(0)
+        lastSuccessAtMs.set(System.currentTimeMillis())
+    }
+
+    private fun recordCoreApiFailure() {
+        val now = System.currentTimeMillis()
+        val failures = consecutiveFailures.incrementAndGet()
+        if (now - lastLoginConfirmedAtMs.get() < LOGIN_GRACE_MS) return
+        if (now - lastSuccessAtMs.get() < RECENT_SUCCESS_SUPPRESS_MS) return
+        if (failures < CONSECUTIVE_FAILURE_THRESHOLD) return
+
+        val prev = lastUnavailableEmitMs.get()
+        if (now - prev >= OFFLINE_DEBOUNCE_MS && lastUnavailableEmitMs.compareAndSet(prev, now)) {
+            _serverUnavailableEvents.tryEmit(Unit)
+        }
+    }
+
+    private fun emitReauthRequired() {
+        val now = System.currentTimeMillis()
+        val prev = lastReauthEmitMs.get()
+        if (now - prev >= REAUTH_DEBOUNCE_MS && lastReauthEmitMs.compareAndSet(prev, now)) {
+            _reauthRequiredEvents.tryEmit(Unit)
+        }
+    }
+
+    private fun isAuthEndpointPath(path: String): Boolean {
+        return path == "/api/app/login" ||
+            path == "/login" ||
+            path == "/register" ||
+            path == "/forgot-password"
+    }
+
+    private fun isCoreApiPath(path: String): Boolean {
+        if (!path.startsWith("/api/")) return false
+        if (path.startsWith("/api/stream/") || path.startsWith("/api/poster/")) return false
+        if (path.startsWith("/api/lyrics/") || path.startsWith("/api/loudness/")) return false
+        if (path == "/api/music/status" ||
+            path == "/api/music/analyze" ||
+            path == "/api/stats" ||
+            path == "/api/dashboard/resume" ||
+            path == "/api/app/me"
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private fun isCanceledIo(chain: Interceptor.Chain, e: IOException): Boolean {
+        if (chain.call().isCanceled()) return true
+        val msg = e.message.orEmpty()
+        return msg.contains("Canceled", ignoreCase = true) ||
+            msg.contains("Socket closed", ignoreCase = true)
+    }
 
     private val controlledCookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
@@ -133,8 +216,10 @@ class NetworkModule(
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
             val path = url.encodedPath
-            val isAuthEndpoint = path == "/api/app/login" || path == "/login" || path == "/register" || path == "/forgot-password"
-            if (!cookieSessionActive.get() || isAuthEndpoint || !url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) {
+            if (!cookieSessionActive.get() ||
+                isAuthEndpointPath(path) ||
+                !url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)
+            ) {
                 return emptyList()
             }
             val now = System.currentTimeMillis()
@@ -144,18 +229,15 @@ class NetworkModule(
 
     private val authInterceptor = Interceptor { chain ->
         val original = chain.request()
+        val isProbeRequest = original.header(PROBE_HEADER) != null
         val isTargetHost = original.url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)
         val path = original.url.encodedPath
-        val isAuthRequest = isTargetHost && (
-            path == "/api/app/login" ||
-                path == "/login" ||
-                path == "/register" ||
-                path == "/forgot-password"
-            )
+        val isAuthRequest = isTargetHost && isAuthEndpointPath(path)
+        val isMediaAssetPath = path.startsWith("/api/stream/") || path.startsWith("/api/poster/")
+        val trackForOutage = isTargetHost && !isAuthRequest && !isProbeRequest && isCoreApiPath(path)
 
-        val requestBuilder = original.newBuilder()
+        val requestBuilder = original.newBuilder().removeHeader(PROBE_HEADER)
         if (isAuthRequest) {
-            // Never send stale Bearer tokens or session cookies to auth endpoints
             requestBuilder.removeHeader("Authorization")
             requestBuilder.removeHeader("Cookie")
             if (path.startsWith("/api/")) {
@@ -176,10 +258,34 @@ class NetworkModule(
             }
         }
 
-        val response = chain.proceed(requestBuilder.build())
-        if (isTargetHost && !isAuthRequest && cookieSessionActive.get()) {
-            extractCsrfFromHeaders(response)?.let { fresh ->
-                csrfTokenRef.set(fresh)
+        val response = try {
+            chain.proceed(requestBuilder.build())
+        } catch (e: IOException) {
+            if (trackForOutage && !isCanceledIo(chain, e)) {
+                recordCoreApiFailure()
+            }
+            throw e
+        }
+
+        if (isTargetHost && !isAuthRequest) {
+            if (cookieSessionActive.get()) {
+                extractCsrfFromHeaders(response)?.let { fresh ->
+                    csrfTokenRef.set(fresh)
+                }
+            }
+            if (response.code < 500) {
+                recordCoreApiSuccess()
+            }
+            if (trackForOutage && response.code in GATEWAY_ERROR_CODES) {
+                recordCoreApiFailure()
+            } else if (
+                !isProbeRequest &&
+                response.code == 401 &&
+                path.startsWith("/api/") &&
+                path != "/api/app/me" &&
+                !isMediaAssetPath
+            ) {
+                emitReauthRequired()
             }
         }
         return@Interceptor response
@@ -194,7 +300,7 @@ class NetworkModule(
         .cookieJar(controlledCookieJar)
         .addInterceptor(authInterceptor)
         .dispatcher(sharedDispatcher)
-        .connectTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
@@ -202,10 +308,50 @@ class NetworkModule(
     private val baseAuthlessClient: OkHttpClient = OkHttpClient.Builder()
         .connectionPool(okHttpClient.connectionPool)
         .dispatcher(sharedDispatcher)
-        .connectTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
+
+    private val probeClient: OkHttpClient = okHttpClient.newBuilder()
+        .connectTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .followRedirects(false)
+        .build()
+
+    suspend fun isServerReachable(): Boolean = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url("${PiFlixConfig.BASE_URL}/api/app/me")
+            .header("Accept", "application/json")
+            .header("Cache-Control", "no-cache")
+            .header(PROBE_HEADER, "1")
+            .get()
+            .build()
+        val reachable = runCatching {
+            probeClient.newCall(req).execute().use { resp ->
+                val code = resp.code
+                val contentType = resp.header("Content-Type").orEmpty().lowercase()
+                val isJson = contentType.contains("json") ||
+                    (contentType.isNotBlank() && !contentType.contains("html"))
+                val location = resp.header("Location").orEmpty()
+                val isSameHostRedirect = code in 301..308 && (
+                    location.startsWith("/") ||
+                        location.contains(PiFlixConfig.BASE_HOST, ignoreCase = true)
+                    )
+                when {
+                    isSameHostRedirect -> true
+                    code == 401 || code == 403 -> true
+                    code == 200 || code == 404 -> isJson
+                    else -> false
+                }
+            }
+        }.getOrDefault(false)
+        if (reachable) {
+            recordCoreApiSuccess()
+        }
+        reachable
+    }
 
     private fun newTempCookieClient(): Pair<OkHttpClient, ConcurrentHashMap<String, Cookie>> {
         val jarCookies = ConcurrentHashMap<String, Cookie>()
@@ -568,6 +714,14 @@ class NetworkModule(
         .build()
 
     companion object {
+        private const val PROBE_TIMEOUT_MS = 7000L
+        private const val PROBE_HEADER = "X-PiFlix-Probe"
+        private const val OFFLINE_DEBOUNCE_MS = 8000L
+        private const val LOGIN_GRACE_MS = 15000L
+        private const val RECENT_SUCCESS_SUPPRESS_MS = 5000L
+        private const val CONSECUTIVE_FAILURE_THRESHOLD = 2
+        private const val REAUTH_DEBOUNCE_MS = 6000L
+        private val GATEWAY_ERROR_CODES = setOf(502, 503, 504, 520, 521, 522, 523, 524)
         private val MUTATING_METHODS = setOf("POST", "PUT", "PATCH", "DELETE")
         private const val HTML_ACCEPT = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
         private val CSRF_HEADER_NAMES = listOf("X-CSRF-Token", "X-CSRFToken", "X-XSRF-Token", "CSRF-Token")
@@ -695,7 +849,10 @@ class NetworkModule(
             return cookieListAdapter.toJson(items)
         }
 
-        fun deserializeCookies(raw: String): List<Cookie> {
+        fun deserializeCookies(
+            raw: String,
+            defaultHost: String = PiFlixConfig.BASE_HOST
+        ): List<Cookie> {
             if (raw.isBlank()) return emptyList()
             return runCatching {
                 val items = cookieListAdapter.fromJson(raw).orEmpty()
@@ -706,7 +863,7 @@ class NetworkModule(
                             .value(item.value)
                             .path(item.path.ifBlank { "/" })
                             .expiresAt(item.expiresAt)
-                        val domain = item.domain.ifBlank { PiFlixConfig.BASE_HOST }
+                        val domain = item.domain.ifBlank { defaultHost }
                         if (item.hostOnly) builder.hostOnlyDomain(domain) else builder.domain(domain)
                         if (item.secure) builder.secure()
                         if (item.httpOnly) builder.httpOnly()

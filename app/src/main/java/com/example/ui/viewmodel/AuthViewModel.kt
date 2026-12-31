@@ -26,7 +26,8 @@ sealed interface AuthUiState {
 
     data class Authenticated(
         val username: String,
-        val role: String
+        val role: String,
+        val startInOfflineDownloads: Boolean = false
     ) : AuthUiState
 }
 
@@ -40,6 +41,20 @@ class AuthViewModel(
 
     init {
         checkStartupSession()
+        observeReauthEvents()
+    }
+
+    private fun observeReauthEvents() {
+        viewModelScope.launch {
+            repository.reauthRequiredEvents.collect {
+                val current = _authState.value as? AuthUiState.Authenticated ?: return@collect
+                if (current.startInOfflineDownloads) return@collect
+                repository.logout()
+                _authState.value = AuthUiState.Unauthenticated(
+                    errorMessage = "Please sign in again to continue."
+                )
+            }
+        }
     }
 
     private fun checkStartupSession() {
@@ -50,9 +65,11 @@ class AuthViewModel(
                 return@launch
             }
             val session = settingsDataStore.sessionFlow.first()
+            val reachable = repository.isServerReachable()
             _authState.value = AuthUiState.Authenticated(
                 username = session.username.ifBlank { "Member" },
-                role = session.role
+                role = session.role,
+                startInOfflineDownloads = !reachable
             )
         }
     }
@@ -68,7 +85,11 @@ class AuthViewModel(
             _authState.value = current.copy(isSubmitting = true, errorMessage = null, successMessage = null)
             when (val res = repository.login(username, password)) {
                 is AuthResult.Success -> {
-                    _authState.value = AuthUiState.Authenticated(res.username, res.role)
+                    _authState.value = AuthUiState.Authenticated(
+                        username = res.username,
+                        role = res.role,
+                        startInOfflineDownloads = false
+                    )
                 }
                 is AuthResult.Failure -> {
                     _authState.value = current.copy(

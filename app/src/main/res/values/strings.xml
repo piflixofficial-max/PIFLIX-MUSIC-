@@ -5,7 +5,7 @@
     <string name="brand_node_tag">SYS.AUDIO_HUB</string>
     <string name="brand_tagline">SELF-HOSTED STUDIO AUDIO</string>
     <string name="locked_server_label">NODE LOCKED</string>
-    <string name="locked_server_url">https://piflixofficial.dpdns.org</string>
+    <string name="locked_server_url">https://piflix-one.vercel.app</string>
     <string name="skip_intro">Skip</string>
 
     <!-- Auth -->
@@ -202,4 +202,8 @@
     <string name="car_load_error">Unable to load music right now</string>
     <string name="car_item_not_found">Item not found</string>
     <string name="car_track_count">%1$d tracks</string>
+
+    <!-- Offline Failover -->
+    <string name="servers_unavailable_downloads">Server unavailable — showing Downloads</string>
+    <string name="relogin_other_server_msg">Please sign in again to continue.</string>
 </resources>

@@ -187,9 +187,21 @@ class LibraryViewModel(
         refreshPlaylists()
     }
 
+    fun markOfflineFallback(active: Boolean) {
+        _libraryState.update { it.copy(isOfflineFallback = active) }
+    }
+
     fun refreshHome() {
         viewModelScope.launch {
             _homeState.update { it.copy(isLoading = true, errorMessage = null) }
+            if (_libraryState.value.isOfflineFallback) {
+                if (repository.isServerReachable()) {
+                    _libraryState.update { it.copy(isOfflineFallback = false) }
+                } else {
+                    _homeState.update { it.copy(isLoading = false) }
+                    return@launch
+                }
+            }
             val resume = repository.getAudioResume()
             val mixes = repository.getSmartMixes().getOrDefault(emptyList())
             val userPls = repository.getPlaylists().getOrDefault(emptyList())
@@ -215,6 +227,16 @@ class LibraryViewModel(
         viewModelScope.launch {
             _libraryState.update { it.copy(isLoading = true, errorMessage = null) }
             val st = _libraryState.value
+            if (st.isOfflineFallback && st.filter != LibraryFilter.OFFLINE) {
+                if (repository.isServerReachable()) {
+                    _libraryState.update { it.copy(isOfflineFallback = false) }
+                } else {
+                    val offTracks = offlineMap.value.values.map { it.toDomain() }
+                    rawTracks.value = offTracks
+                    _libraryState.update { it.copy(isLoading = false, isOfflineFallback = true) }
+                    return@launch
+                }
+            }
             if (st.filter == LibraryFilter.OFFLINE) {
                 val offTracks = offlineMap.value.values.map { it.toDomain() }.filter { tr ->
                     st.searchQuery.isBlank() ||

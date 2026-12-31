@@ -221,11 +221,18 @@ class MusicPlayerController(
 
         override fun onPlayerError(error: PlaybackException) {
             if (player === activePlayer) {
+                val httpErr = error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
+                val message = when {
+                    httpErr?.responseCode == 404 -> "Track unavailable on server (404)"
+                    httpErr?.responseCode == 401 -> "Session expired — please sign in again"
+                    httpErr != null -> "Stream error (${httpErr.responseCode})"
+                    else -> "Playback failed: ${error.errorCodeName}"
+                }
                 _state.update {
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        playbackError = "Playback failed: ${error.errorCodeName}"
+                        playbackError = message
                     )
                 }
             }

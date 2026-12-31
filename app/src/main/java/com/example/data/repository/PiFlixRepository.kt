@@ -60,6 +60,8 @@ class PiFlixRepository(
 ) {
     val sessionFlow = settingsDataStore.sessionFlow
     val preferencesFlow = settingsDataStore.preferencesFlow
+    val serverUnavailableEvents = networkModule.serverUnavailableEvents
+    val reauthRequiredEvents = networkModule.reauthRequiredEvents
 
     val offlineTracksFlow: Flow<List<Track>> = offlineDao.observeAll().map { list ->
         list.map { it.toDomain() }
@@ -70,6 +72,7 @@ class PiFlixRepository(
     }
 
     suspend fun initTokenFromStore(): Boolean {
+        settingsDataStore.clearLegacyNonVercelSession()
         val session = settingsDataStore.sessionFlow.first()
         if (!session.isLoggedIn) return false
         if (session.token == PiFlixConfig.COOKIE_SESSION_SENTINEL) {
@@ -79,6 +82,8 @@ class PiFlixRepository(
         }
         return true
     }
+
+    suspend fun isServerReachable(): Boolean = networkModule.isServerReachable()
 
     suspend fun validateSession(): Boolean = withContext(Dispatchers.IO) {
         initTokenFromStore()
@@ -92,6 +97,7 @@ class PiFlixRepository(
         return@withContext when (val outcome = networkModule.loginWithCsrfAndFormFallback(cleanUser, password)) {
             is CsrfLoginOutcome.BearerToken -> {
                 networkModule.updateToken(outcome.token)
+                networkModule.markOnlineConfirmed()
                 settingsDataStore.saveSession(
                     token = outcome.token,
                     username = outcome.username ?: cleanUser,
@@ -101,6 +107,7 @@ class PiFlixRepository(
             }
             is CsrfLoginOutcome.CookieSession -> {
                 networkModule.activateCookieSession(outcome.cookies, outcome.csrfToken)
+                networkModule.markOnlineConfirmed()
                 settingsDataStore.saveSession(
                     token = PiFlixConfig.COOKIE_SESSION_SENTINEL,
                     username = outcome.username ?: cleanUser,

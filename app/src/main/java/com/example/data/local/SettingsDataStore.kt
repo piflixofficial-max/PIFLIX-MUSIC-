@@ -53,6 +53,7 @@ class SettingsDataStore(private val context: Context) {
         val ROLE = stringPreferencesKey("auth_role")
         val COOKIES_JSON = stringPreferencesKey("auth_cookies_json")
         val CSRF_TOKEN = stringPreferencesKey("auth_csrf_token")
+        val LAST_ACTIVE_HOST = stringPreferencesKey("last_active_host")
         val IS_DARK_THEME = booleanPreferencesKey("is_dark_theme")
         val AUTOMIX_ENABLED = booleanPreferencesKey("automix_enabled")
         val AUTOMIX_SECONDS = floatPreferencesKey("automix_seconds")
@@ -66,6 +67,39 @@ class SettingsDataStore(private val context: Context) {
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_csv")
         val AUTO_DOWNLOAD_LIKED = booleanPreferencesKey("auto_download_liked_wifi")
+
+        val LEGACY_DPDNS_TOKEN = stringPreferencesKey("auth_token_piflixofficial_dpdns_org")
+        val LEGACY_DPDNS_COOKIES = stringPreferencesKey("auth_cookies_piflixofficial_dpdns_org")
+        val LEGACY_DPDNS_CSRF = stringPreferencesKey("auth_csrf_piflixofficial_dpdns_org")
+        val VERCEL_TOKEN = stringPreferencesKey("auth_token_piflix-one_vercel_app")
+        val VERCEL_COOKIES = stringPreferencesKey("auth_cookies_piflix-one_vercel_app")
+        val VERCEL_CSRF = stringPreferencesKey("auth_csrf_piflix-one_vercel_app")
+    }
+
+    /**
+     * Clears any legacy session saved for piflixofficial.dpdns.org so the user
+     * signs in fresh once on piflix-one.vercel.app.
+     */
+    suspend fun clearLegacyNonVercelSession() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.LEGACY_DPDNS_TOKEN)
+            prefs.remove(Keys.LEGACY_DPDNS_COOKIES)
+            prefs.remove(Keys.LEGACY_DPDNS_CSRF)
+            val savedHost = prefs[Keys.LAST_ACTIVE_HOST].orEmpty()
+            val hasOldSession = prefs[Keys.TOKEN]?.isNotBlank() == true ||
+                prefs[Keys.COOKIES_JSON]?.isNotBlank() == true
+            if (savedHost != VERCEL_HOST && (hasOldSession || savedHost.isNotBlank())) {
+                prefs.remove(Keys.TOKEN)
+                prefs.remove(Keys.USERNAME)
+                prefs.remove(Keys.ROLE)
+                prefs.remove(Keys.COOKIES_JSON)
+                prefs.remove(Keys.CSRF_TOKEN)
+                prefs.remove(Keys.VERCEL_TOKEN)
+                prefs.remove(Keys.VERCEL_COOKIES)
+                prefs.remove(Keys.VERCEL_CSRF)
+                prefs[Keys.LAST_ACTIVE_HOST] = VERCEL_HOST
+            }
+        }
     }
 
     val sessionFlow: Flow<UserSession> = context.dataStore.data.map { prefs ->
@@ -107,6 +141,7 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.TOKEN] = token
             prefs[Keys.USERNAME] = username
             prefs[Keys.ROLE] = role
+            prefs[Keys.LAST_ACTIVE_HOST] = VERCEL_HOST
             if (cookiesJson.isNotBlank()) prefs[Keys.COOKIES_JSON] = cookiesJson else prefs.remove(Keys.COOKIES_JSON)
             if (csrfToken.isNotBlank()) prefs[Keys.CSRF_TOKEN] = csrfToken else prefs.remove(Keys.CSRF_TOKEN)
         }
@@ -119,7 +154,18 @@ class SettingsDataStore(private val context: Context) {
             prefs.remove(Keys.ROLE)
             prefs.remove(Keys.COOKIES_JSON)
             prefs.remove(Keys.CSRF_TOKEN)
+            prefs.remove(Keys.LEGACY_DPDNS_TOKEN)
+            prefs.remove(Keys.LEGACY_DPDNS_COOKIES)
+            prefs.remove(Keys.LEGACY_DPDNS_CSRF)
+            prefs.remove(Keys.VERCEL_TOKEN)
+            prefs.remove(Keys.VERCEL_COOKIES)
+            prefs.remove(Keys.VERCEL_CSRF)
+            prefs[Keys.LAST_ACTIVE_HOST] = VERCEL_HOST
         }
+    }
+
+    companion object {
+        private const val VERCEL_HOST = "piflix-one.vercel.app"
     }
 
     suspend fun setDarkTheme(isDark: Boolean) {
