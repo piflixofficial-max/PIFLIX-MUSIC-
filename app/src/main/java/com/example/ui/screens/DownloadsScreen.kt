@@ -22,11 +22,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import com.example.R
 import com.example.domain.model.Track
@@ -59,20 +64,25 @@ fun DownloadsScreen(
     currentTrackId: Int?,
     imageLoader: ImageLoader,
     bottomContentPadding: PaddingValues,
+    wifiOnlyDownloads: Boolean = false,
+    smartPrecacheNext: Boolean = true,
+    waitingForWifi: Boolean = false,
+    onWifiOnlyChange: (Boolean) -> Unit = {},
+    onSmartPrecacheChange: (Boolean) -> Unit = {},
     onOpenDrawer: () -> Unit = {},
     onScrollCondenseChange: (Boolean) -> Unit = {},
     onPlayAll: (List<Track>, Boolean) -> Unit = { _, _ -> },
     onPlayTrack: (Track, List<Track>) -> Unit,
-    onMoreOptions: (Track) -> Unit
+    onMoreOptions: (Track) -> Unit,
+    onPlayNextTrack: ((Track) -> Unit)? = null,
+    onAddToQueueTrack: ((Track) -> Unit)? = null
 ) {
     val colors = PiFlixTheme.colors
     val listState = rememberLazyListState()
     val condensed = rememberScrollCondenseState(listState)
     LaunchedEffect(condensed) { onScrollCondenseChange(condensed) }
 
-    val offlineTracks = remember(libraryState.tracks) {
-        libraryState.tracks.filter { it.isOfflineCached }
-    }
+    val offlineTracks = libraryState.offlineTracks
     val activeDownloads = remember(libraryState.downloads) {
         libraryState.downloads.values.filter { !it.isCompleted && !it.isFailed }
     }
@@ -163,6 +173,95 @@ fun DownloadsScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+            }
+
+            item(key = "dl_smart_settings") {
+                ClayPanel(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Wifi,
+                                contentDescription = null,
+                                tint = colors.accentCopperBright,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "SMART OFFLINE",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colors.accentCopperBright
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Wi-Fi only downloads",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = if (waitingForWifi) "Paused · waiting for Wi-Fi connection"
+                                    else "Pause queue when on metered mobile data",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = if (waitingForWifi) colors.accentCopperBright else colors.textMuted
+                                )
+                            }
+                            Switch(
+                                checked = wifiOnlyDownloads,
+                                onCheckedChange = onWifiOnlyChange,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.accentCrimson,
+                                    uncheckedThumbColor = colors.textMuted,
+                                    uncheckedTrackColor = colors.backgroundDeep
+                                ),
+                                modifier = Modifier.testTag("downloads_wifi_only_switch")
+                            )
+                        }
+                        HorizontalDivider(color = colors.borderHighlight.copy(alpha = 0.5f))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Pre-cache next song",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+                                    color = colors.textPrimary
+                                )
+                                Text(
+                                    text = "Buffers the upcoming track automatically for instant starts",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = colors.textMuted
+                                )
+                            }
+                            Switch(
+                                checked = smartPrecacheNext,
+                                onCheckedChange = onSmartPrecacheChange,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.accentGreen,
+                                    uncheckedThumbColor = colors.textMuted,
+                                    uncheckedTrackColor = colors.backgroundDeep
+                                ),
+                                modifier = Modifier.testTag("downloads_precache_switch")
+                            )
                         }
                     }
                 }
@@ -267,7 +366,9 @@ fun DownloadsScreen(
                         downloadProgress = libraryState.downloads[track.id],
                         imageLoader = imageLoader,
                         onClick = { onPlayTrack(track, offlineTracks) },
-                        onMoreClick = { onMoreOptions(track) }
+                        onMoreClick = { onMoreOptions(track) },
+                        onSwipePlayNext = onPlayNextTrack?.let { cb -> { cb(track) } },
+                        onSwipeAddToQueue = onAddToQueueTrack?.let { cb -> { cb(track) } }
                     )
                 }
             }

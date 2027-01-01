@@ -5,6 +5,7 @@ import com.example.data.local.OfflineTrackEntity
 import com.example.data.remote.LyricsResponse
 import com.example.data.remote.PiFlixConfig
 import com.example.data.remote.TrackDto
+import java.io.File
 
 @Immutable
 data class Track(
@@ -28,8 +29,8 @@ data class Track(
     val localPosterPath: String? = null
 ) {
     val isOfflineCached: Boolean get() = !localAudioPath.isNullOrBlank()
-    val artworkModel: String? get() = localPosterPath?.let { "file://$it" } ?: posterUrl
-    val playbackUri: String get() = localAudioPath?.let { "file://$it" } ?: PiFlixConfig.streamUrl(id)
+    val artworkModel: String? get() = localPosterPath?.takeIf { it.isNotBlank() }?.let { "file://$it" } ?: posterUrl
+    val playbackUri: String get() = localAudioPath?.takeIf { it.isNotBlank() }?.let { "file://$it" } ?: PiFlixConfig.streamUrl(id)
 }
 
 @Immutable

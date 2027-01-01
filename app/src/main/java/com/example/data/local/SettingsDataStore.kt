@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "piflix_music_prefs")
@@ -42,7 +43,9 @@ data class PlayerPreferences(
     val eqTrebleDb: Float = 0f,
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatModePref = RepeatModePref.OFF,
-    val autoDownloadLikedOnWifi: Boolean = false
+    val autoDownloadLikedOnWifi: Boolean = false,
+    val wifiOnlyDownloads: Boolean = false,
+    val smartPrecacheNext: Boolean = true
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -67,6 +70,9 @@ class SettingsDataStore(private val context: Context) {
         val REPEAT_MODE = intPreferencesKey("repeat_mode")
         val RECENT_SEARCHES = stringPreferencesKey("recent_searches_csv")
         val AUTO_DOWNLOAD_LIKED = booleanPreferencesKey("auto_download_liked_wifi")
+        val WIFI_ONLY_DOWNLOADS = booleanPreferencesKey("wifi_only_downloads")
+        val SMART_PRECACHE_NEXT = booleanPreferencesKey("smart_precache_next")
+        val PINNED_PLAYLISTS = stringPreferencesKey("pinned_playlists_csv")
 
         val LEGACY_DPDNS_TOKEN = stringPreferencesKey("auth_token_piflixofficial_dpdns_org")
         val LEGACY_DPDNS_COOKIES = stringPreferencesKey("auth_cookies_piflixofficial_dpdns_org")
@@ -126,7 +132,9 @@ class SettingsDataStore(private val context: Context) {
             eqTrebleDb = (prefs[Keys.EQ_TREBLE] ?: 0f).coerceIn(-20f, 20f),
             shuffleEnabled = prefs[Keys.SHUFFLE_ENABLED] ?: false,
             repeatMode = RepeatModePref.entries[repeatOrdinal],
-            autoDownloadLikedOnWifi = prefs[Keys.AUTO_DOWNLOAD_LIKED] ?: false
+            autoDownloadLikedOnWifi = prefs[Keys.AUTO_DOWNLOAD_LIKED] ?: false,
+            wifiOnlyDownloads = prefs[Keys.WIFI_ONLY_DOWNLOADS] ?: false,
+            smartPrecacheNext = prefs[Keys.SMART_PRECACHE_NEXT] ?: true
         )
     }
 
@@ -212,6 +220,14 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.AUTO_DOWNLOAD_LIKED] = enabled }
     }
 
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.WIFI_ONLY_DOWNLOADS] = enabled }
+    }
+
+    suspend fun setSmartPrecacheNext(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SMART_PRECACHE_NEXT] = enabled }
+    }
+
     val recentSearchesFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
         prefs[Keys.RECENT_SEARCHES]?.split("|||")?.filter { it.isNotBlank() } ?: emptyList()
     }
@@ -221,14 +237,95 @@ class SettingsDataStore(private val context: Context) {
         if (clean.isBlank()) return
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.RECENT_SEARCHES]?.split("|||")?.filter { it.isNotBlank() } ?: emptyList()
-            val updated = (listOf(clean) + current).distinct().take(6)
+            val updated = (listOf(clean) + current.filterNot { it.equals(clean, ignoreCase = true) }).take(8)
             prefs[Keys.RECENT_SEARCHES] = updated.joinToString("|||")
+        }
+    }
+
+    suspend fun removeRecentSearch(query: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES]?.split("|||")?.filter { it.isNotBlank() } ?: emptyList()
+            val updated = current.filterNot { it.equals(query.trim(), ignoreCase = true) }
+            if (updated.isEmpty()) prefs.remove(Keys.RECENT_SEARCHES)
+            else prefs[Keys.RECENT_SEARCHES] = updated.joinToString("|||")
         }
     }
 
     suspend fun clearRecentSearches() {
         context.dataStore.edit { prefs ->
             prefs.remove(Keys.RECENT_SEARCHES)
+        }
+    }
+
+    val pinnedPlaylistsFlow: Flow<Set<Int>> = context.dataStore.data.map { prefs ->
+        prefs[Keys.PINNED_PLAYLISTS]
+            ?.split(",")
+            ?.mapNotNull { it.trim().toIntOrNull() }
+            ?.toSet()
+            ?: emptySet()
+    }
+
+    suspend fun togglePinPlaylist(playlistId: Int): Boolean {
+        var isNowPinned = false
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.PINNED_PLAYLISTS]
+                ?.split(",")
+                ?.mapNotNull { it.trim().toIntOrNull() }
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            isNowPinned = if (playlistId in current) {
+                current.remove(playlistId)
+                false
+            } else {
+                current.add(playlistId)
+                true
+            }
+            if (current.isEmpty()) {
+                prefs.remove(Keys.PINNED_PLAYLISTS)
+            } else {
+                prefs[Keys.PINNED_PLAYLISTS] = current.sorted().joinToString(",")
+            }
+        }
+        return isNowPinned
+    }
+
+    suspend fun getPlaylistOrder(playlistId: Int): List<Int> {
+        val key = stringPreferencesKey("playlist_order_$playlistId")
+        val raw = context.dataStore.data.first()[key].orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split(",").mapNotNull { it.trim().toIntOrNull() }
+    }
+
+    suspend fun savePlaylistOrder(playlistId: Int, trackIds: List<Int>) {
+        val key = stringPreferencesKey("playlist_order_$playlistId")
+        context.dataStore.edit { prefs ->
+            if (trackIds.isEmpty()) {
+                prefs.remove(key)
+            } else {
+                prefs[key] = trackIds.distinct().joinToString(",")
+            }
+        }
+    }
+
+    suspend fun getPlaylistTitleOverride(playlistId: Int): String? {
+        val key = stringPreferencesKey("playlist_title_$playlistId")
+        return context.dataStore.data.first()[key]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun savePlaylistTitleOverride(playlistId: Int, title: String) {
+        val clean = title.trim()
+        val key = stringPreferencesKey("playlist_title_$playlistId")
+        context.dataStore.edit { prefs ->
+            if (clean.isBlank()) prefs.remove(key) else prefs[key] = clean
+        }
+    }
+
+    suspend fun clearPlaylistOverrides(playlistId: Int) {
+        val orderKey = stringPreferencesKey("playlist_order_$playlistId")
+        val titleKey = stringPreferencesKey("playlist_title_$playlistId")
+        context.dataStore.edit { prefs ->
+            prefs.remove(orderKey)
+            prefs.remove(titleKey)
         }
     }
 }

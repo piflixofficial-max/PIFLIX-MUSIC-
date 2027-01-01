@@ -15,6 +15,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,7 +68,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -78,6 +83,8 @@ import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import com.example.R
 import com.example.data.remote.PiFlixConfig
+import com.example.data.remote.TopArtistStatDto
+import com.example.data.remote.TopSongStatDto
 import com.example.domain.model.Track
 import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.ClayInsetBox
@@ -337,6 +344,26 @@ fun PartyAndStatsScreen(
                                                 targetValue = stats.minutes,
                                                 accent = colors.accentGreen,
                                                 modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (stats.songs.isNotEmpty()) {
+                                    item(key = "stats_songs_bar_chart") {
+                                        AnimatedEntranceItem(index = 3) {
+                                            TopTracksBarChartCard(
+                                                songs = stats.songs.take(5)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (stats.artists.isNotEmpty()) {
+                                    item(key = "stats_artists_donut_chart") {
+                                        AnimatedEntranceItem(index = 3) {
+                                            ArtistShareDonutCard(
+                                                artists = stats.artists.take(5)
                                             )
                                         }
                                     }
@@ -808,3 +835,224 @@ private fun StatMetricCard(
         }
     }
 }
+
+@Composable
+private fun TopTracksBarChartCard(
+    songs: List<TopSongStatDto>
+) {
+    val colors = PiFlixTheme.colors
+    val maxPlays = remember(songs) { songs.maxOfOrNull { it.plays }?.coerceAtLeast(1) ?: 1 }
+    val reveal = remember(songs) { Animatable(0f) }
+    LaunchedEffect(songs) {
+        reveal.snapTo(0f)
+        reveal.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
+    }
+
+    ClayPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("stats_top_tracks_chart"),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.stats_song_share_title),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.accentCrimson
+                )
+                TerminalBadge(text = "TOP ${songs.size}", accent = colors.accentCopperBright)
+            }
+
+            songs.forEachIndexed { idx, song ->
+                val targetFrac = (song.plays.toFloat() / maxPlays.toFloat()).coerceIn(0.06f, 1f)
+                val currentFrac = targetFrac * reveal.value
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${idx + 1}. ${song.title}",
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp
+                            ),
+                            color = colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            text = "${song.plays}",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.accentCopperBright
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(CircleShape)
+                            .background(colors.backgroundDeep)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(currentFrac.coerceIn(0.02f, 1f))
+                                .height(10.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentCrimson)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistShareDonutCard(
+    artists: List<TopArtistStatDto>
+) {
+    val colors = PiFlixTheme.colors
+    val totalPlays = remember(artists) { artists.sumOf { it.plays }.coerceAtLeast(1) }
+    val palette = remember(colors) {
+        listOf(
+            colors.accentCrimson,
+            colors.accentCopperBright,
+            colors.accentGreen,
+            Color(0xFF6B8EBF),
+            colors.textDim
+        )
+    }
+    val sweepAnim = remember(artists) { Animatable(0f) }
+    LaunchedEffect(artists) {
+        sweepAnim.snapTo(0f)
+        sweepAnim.animateTo(1f, tween(durationMillis = 620, easing = FastOutSlowInEasing))
+    }
+
+    ClayPanel(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("stats_artist_donut_chart"),
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.stats_artist_mix_title),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = colors.accentCopperBright
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(124.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                        val strokePx = 15.dp.toPx()
+                        val arcSize = Size(size.width, size.height)
+                        drawArc(
+                            color = colors.backgroundDeep,
+                            startAngle = 0f,
+                            sweepAngle = 360f,
+                            useCenter = false,
+                            style = Stroke(width = strokePx),
+                            size = arcSize,
+                            topLeft = Offset.Zero
+                        )
+                        var startAngle = -90f
+                        val gapDeg = if (artists.size > 1) 4f else 0f
+                        artists.forEachIndexed { idx, artist ->
+                            val rawSweep = (artist.plays.toFloat() / totalPlays.toFloat()) * 360f
+                            val drawnSweep = ((rawSweep - gapDeg).coerceAtLeast(2f)) * sweepAnim.value
+                            drawArc(
+                                color = palette[idx % palette.size],
+                                startAngle = startAngle,
+                                sweepAngle = drawnSweep,
+                                useCenter = false,
+                                style = Stroke(width = strokePx, cap = StrokeCap.Butt),
+                                size = arcSize,
+                                topLeft = Offset.Zero
+                            )
+                            startAngle += rawSweep
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "$totalPlays",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "PLAYS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = colors.textMuted
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    artists.forEachIndexed { idx, artist ->
+                        val pct = kotlin.math.round((artist.plays.toFloat() / totalPlays.toFloat()) * 100f).toInt()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(palette[idx % palette.size])
+                            )
+                            Text(
+                                text = artist.artist ?: "Unknown",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "$pct%",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = MonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = colors.textMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

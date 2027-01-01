@@ -42,6 +42,22 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.ImageLoader
@@ -63,6 +79,7 @@ import com.example.ui.viewmodel.LibraryFilter
 import com.example.ui.viewmodel.LibrarySort
 import com.example.ui.viewmodel.LibraryUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     state: LibraryUiState,
@@ -73,10 +90,15 @@ fun LibraryScreen(
     onOpenDrawer: () -> Unit = {},
     onScrollCondenseChange: (Boolean) -> Unit = {},
     onSearchChange: (String) -> Unit,
+    onSubmitSearch: (String) -> Unit = onSearchChange,
+    onRemoveRecentSearch: (String) -> Unit = {},
+    onClearRecentSearches: () -> Unit = {},
     onSortChange: (LibrarySort) -> Unit,
     onFilterChange: (LibraryFilter) -> Unit,
     onPlayTrack: (Track) -> Unit,
-    onMoreOptions: (Track) -> Unit
+    onMoreOptions: (Track) -> Unit,
+    onPlayNextTrack: ((Track) -> Unit)? = null,
+    onAddToQueueTrack: ((Track) -> Unit)? = null
 ) {
     val colors = PiFlixTheme.colors
     val listState = rememberLazyListState()
@@ -261,6 +283,180 @@ fun LibraryScreen(
                 }
             }
 
+            // Recent Searches & dynamic Quick Suggestions (derived strictly from user's real tracks)
+            if (state.searchQuery.isBlank() && (state.recentSearches.isNotEmpty() || state.tracks.isNotEmpty())) {
+                item(key = "lib_recent_suggestions") {
+                    val quickSuggestions = remember(state.tracks, state.recentSearches) {
+                        val existing = state.recentSearches.map { it.lowercase() }.toSet()
+                        val topArtists = state.tracks
+                            .map { it.artist.trim() }
+                            .filter { it.isNotBlank() && it.lowercase() != "unknown artist" }
+                            .groupingBy { it }
+                            .eachCount()
+                            .entries
+                            .sortedByDescending { it.value }
+                            .map { it.key }
+                        val topAlbums = state.tracks
+                            .map { it.album.trim() }
+                            .filter { it.isNotBlank() }
+                            .distinct()
+                        (topArtists.take(4) + topAlbums.take(2))
+                            .distinct()
+                            .filterNot { it.lowercase() in existing }
+                            .take(6)
+                    }
+                    if (state.recentSearches.isNotEmpty() || quickSuggestions.isNotEmpty()) {
+                        ClayPanel(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("library_search_suggestions_card"),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (state.recentSearches.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.History,
+                                                contentDescription = null,
+                                                tint = colors.accentCrimson,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Text(
+                                                text = "RECENT SEARCHES",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    letterSpacing = 0.8.sp
+                                                ),
+                                                color = colors.textMuted
+                                            )
+                                        }
+                                        TextButton(
+                                            onClick = onClearRecentSearches,
+                                            modifier = Modifier
+                                                .defaultMinSize(minHeight = 48.dp)
+                                                .testTag("clear_recent_searches_btn")
+                                        ) {
+                                            Text(
+                                                text = "Clear",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.accentCrimson
+                                            )
+                                        }
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        state.recentSearches.forEach { query ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = colors.cardElevated,
+                                                border = BorderStroke(1.dp, colors.borderHighlight),
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { onSubmitSearch(query) }
+                                                    .testTag("recent_search_chip_$query")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(start = 12.dp, end = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Search,
+                                                        contentDescription = null,
+                                                        tint = colors.textDim,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = query,
+                                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                                        color = colors.textPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .size(28.dp)
+                                                            .clip(CircleShape)
+                                                            .clickable { onRemoveRecentSearch(query) },
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Close,
+                                                            contentDescription = "Remove $query",
+                                                            tint = colors.textMuted,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (quickSuggestions.isNotEmpty()) {
+                                    Text(
+                                        text = "QUICK SUGGESTIONS",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = colors.accentCopperBright
+                                    )
+                                    val suggScroll = rememberScrollState()
+                                    Row(
+                                        modifier = Modifier
+                                            .fadingHorizontalEdges(suggScroll)
+                                            .horizontalScroll(suggScroll),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        quickSuggestions.forEach { term ->
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = colors.backgroundDeep,
+                                                border = BorderStroke(1.dp, colors.accentCopper.copy(alpha = 0.45f)),
+                                                modifier = Modifier
+                                                    .defaultMinSize(minHeight = 48.dp)
+                                                    .clip(CircleShape)
+                                                    .clickable { onSubmitSearch(term) }
+                                                    .testTag("quick_suggestion_$term")
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = term,
+                                                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                                        color = colors.accentCopperBright,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if (state.isLoading && state.tracks.isEmpty()) {
                 items(6, key = { "lib_skel_$it" }) {
                     TrackRowSkeleton()
@@ -308,6 +504,8 @@ fun LibraryScreen(
                         imageLoader = imageLoader,
                         onClick = { onPlayTrack(track) },
                         onMoreClick = { onMoreOptions(track) },
+                        onSwipePlayNext = onPlayNextTrack?.let { cb -> { cb(track) } },
+                        onSwipeAddToQueue = onAddToQueueTrack?.let { cb -> { cb(track) } },
                         modifier = Modifier.animateItem()
                     )
                 }

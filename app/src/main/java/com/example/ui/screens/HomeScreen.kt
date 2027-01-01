@@ -32,9 +32,11 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.foundation.border
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,7 +52,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -60,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.ImageLoader
 import com.example.R
+import com.example.data.remote.ListeningStatsDto
 import com.example.data.remote.PiFlixConfig
 import com.example.data.remote.ResumeResponse
 import com.example.domain.model.DownloadProgress
@@ -93,6 +99,8 @@ fun HomeScreen(
     username: String,
     currentTrackId: Int?,
     favoriteIds: Set<Int>,
+    offlineIds: Set<Int> = emptySet(),
+    stats: ListeningStatsDto? = null,
     downloads: Map<Int, DownloadProgress>,
     isDarkTheme: Boolean,
     imageLoader: ImageLoader,
@@ -113,7 +121,10 @@ fun HomeScreen(
     onOpenPlaylists: () -> Unit = {},
     onOpenOfflineDownloads: () -> Unit = {},
     onOpenStats: () -> Unit = {},
-    onOpenWatchParty: () -> Unit = {}
+    onOpenWatchParty: () -> Unit = {},
+    onTogglePinPlaylist: (Int) -> Unit = {},
+    onPlayNextTrack: ((Track) -> Unit)? = null,
+    onAddToQueueTrack: ((Track) -> Unit)? = null
 ) {
     val colors = PiFlixTheme.colors
     val listState = rememberLazyListState()
@@ -121,6 +132,9 @@ fun HomeScreen(
     LaunchedEffect(condensed) { onScrollCondenseChange(condensed) }
 
     val recentTracks = remember(homeState.recentTracks) { homeState.recentTracks.take(6) }
+    val pinnedPlaylists = remember(homeState.userPlaylists, homeState.pinnedPlaylistIds) {
+        homeState.userPlaylists.filter { it.id in homeState.pinnedPlaylistIds }
+    }
     val downloadsLabel = remember(homeState.offlineCount) {
         if (homeState.offlineCount > 0) {
             "Downloads (${homeState.offlineCount})"
@@ -133,6 +147,18 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.canvasBg)
+            .drawBehind {
+                val ringAlpha = if (colors.isDark) 0.14f else 0.18f
+                val heroCenter = Offset(size.width * 0.85f, size.height * 0.08f)
+                for (i in 0..2) {
+                    drawCircle(
+                        color = colors.borderHighlight.copy(alpha = ringAlpha * (1f - i * 0.28f)),
+                        radius = size.minDimension * (0.24f + i * 0.12f),
+                        center = heroCenter,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+            }
     ) {
         CollapsingTopChrome(
             compactTitle = stringResource(R.string.home_banner_title),
@@ -172,8 +198,7 @@ fun HomeScreen(
             state = listState,
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .background(colors.canvasBg),
+                .fillMaxWidth(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -397,12 +422,25 @@ fun HomeScreen(
                                     )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "CONTINUE LISTENING",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = colors.accentCopperBright,
-                                            maxLines = 1
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "CONTINUE LISTENING",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.accentCopperBright,
+                                                maxLines = 1
+                                            )
+                                            if (resume.trackId != null && resume.trackId in offlineIds) {
+                                                Text(
+                                                    text = "· OFFLINE",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = colors.accentGreen,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = resume.title.orEmpty(),
@@ -441,6 +479,215 @@ fun HomeScreen(
                                                 .background(colors.accentCrimson)
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Pinned Playlists quick shelf for Home personalization
+            if (pinnedPlaylists.isNotEmpty()) {
+                item(key = "home_pinned_pl_hdr", contentType = "hdr_pinned_pl") {
+                    AnimatedEntranceItem(index = 1) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.PushPin,
+                                    contentDescription = null,
+                                    tint = colors.accentCrimson,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.pinned_playlists_section),
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = colors.textPrimary
+                                )
+                            }
+                            TerminalBadge(
+                                text = "${pinnedPlaylists.size} PINNED",
+                                accent = colors.accentCrimson
+                            )
+                        }
+                    }
+                }
+                item(key = "home_pinned_pl_row", contentType = "pinned_pl_row") {
+                    AnimatedEntranceItem(index = 1) {
+                        val pinnedRowState = rememberLazyListState()
+                        LazyRow(
+                            state = pinnedRowState,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fadingHorizontalEdges(pinnedRowState)
+                        ) {
+                            items(
+                                pinnedPlaylists,
+                                key = { "pinned_${it.id}" },
+                                contentType = { "pinned_playlist_item" }
+                            ) { pl ->
+                                ClayPanel(
+                                    modifier = Modifier
+                                        .width(214.dp)
+                                        .testTag("home_pinned_playlist_${pl.id}")
+                                        .tactileClickable(pressedScale = 0.97f) { onOpenUserPlaylist(pl) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    elevated = true,
+                                    accentLeftBar = true,
+                                    accentBarColor = colors.accentCrimson
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        CollageArtwork(
+                                            posters = pl.posterUrls,
+                                            imageLoader = imageLoader,
+                                            modifier = Modifier.size(48.dp),
+                                            cornerRadius = 10.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = pl.name,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = colors.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${pl.count} tracks",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 11.5.sp),
+                                                color = colors.accentCopperBright,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onTogglePinPlaylist(pl.id) },
+                                            modifier = Modifier
+                                                .defaultMinSize(48.dp, 48.dp)
+                                                .testTag("home_unpin_playlist_${pl.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PushPin,
+                                                contentDescription = stringResource(R.string.unpin_playlist_cd),
+                                                tint = colors.accentCrimson,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Compact Listening Pulse insights card
+            if (stats != null && stats.totalPlays > 0) {
+                item(key = "home_listening_pulse", contentType = "home_pulse") {
+                    AnimatedEntranceItem(index = 1) {
+                        ClayPanel(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_listening_pulse_card")
+                                .tactileClickable(pressedScale = 0.985f, onClick = onOpenStats),
+                            shape = RoundedCornerShape(20.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.BarChart,
+                                            contentDescription = null,
+                                            tint = colors.accentCopperBright,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "LISTENING PULSE",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.accentCopperBright
+                                        )
+                                    }
+                                    TerminalBadge(
+                                        text = "STATS",
+                                        accent = colors.accentCrimson
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "${stats.totalPlays}",
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.textPrimary
+                                        )
+                                        Text(
+                                            text = "Plays",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textMuted
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "${stats.minutes}m",
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.textPrimary
+                                        )
+                                        Text(
+                                            text = "Listened",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textMuted
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = "${stats.uniqueSongs}",
+                                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = colors.textPrimary
+                                        )
+                                        Text(
+                                            text = "Tracks",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textMuted
+                                        )
+                                    }
+                                }
+                                stats.artists.firstOrNull()?.let { topArtist ->
+                                    Text(
+                                        text = "Top artist: ${topArtist.artist} (${topArtist.plays} plays)",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
                         }
@@ -505,7 +752,9 @@ fun HomeScreen(
                         downloadProgress = downloads[track.id],
                         imageLoader = imageLoader,
                         onClick = { onPlayTrackInList(track, homeState.recentTracks) },
-                        onMoreClick = { onMoreTrackOptions(track) }
+                        onMoreClick = { onMoreTrackOptions(track) },
+                        onSwipePlayNext = onPlayNextTrack?.let { cb -> { cb(track) } },
+                        onSwipeAddToQueue = onAddToQueueTrack?.let { cb -> { cb(track) } }
                     )
                 }
             }
@@ -769,6 +1018,7 @@ fun HomeScreen(
                                 key = { it.id },
                                 contentType = { "user_playlist_item" }
                             ) { pl ->
+                                val isPinned = pl.id in homeState.pinnedPlaylistIds
                                 ClayPanel(
                                     modifier = Modifier
                                         .width(164.dp)
@@ -777,12 +1027,41 @@ fun HomeScreen(
                                     shape = RoundedCornerShape(22.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
-                                        CollageArtwork(
-                                            posters = pl.posterUrls,
-                                            imageLoader = imageLoader,
-                                            modifier = Modifier.fillMaxWidth().height(132.dp),
-                                            cornerRadius = 12.dp
-                                        )
+                                        Box {
+                                            CollageArtwork(
+                                                posters = pl.posterUrls,
+                                                imageLoader = imageLoader,
+                                                modifier = Modifier.fillMaxWidth().height(132.dp),
+                                                cornerRadius = 12.dp
+                                            )
+                                            IconButton(
+                                                onClick = { onTogglePinPlaylist(pl.id) },
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .defaultMinSize(48.dp, 48.dp)
+                                                    .testTag("home_pin_toggle_${pl.id}")
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(30.dp)
+                                                        .clip(CircleShape)
+                                                        .background(
+                                                            if (isPinned) colors.accentCrimson
+                                                            else colors.backgroundDeep.copy(alpha = 0.78f)
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                        contentDescription = stringResource(
+                                                            if (isPinned) R.string.unpin_playlist_cd else R.string.pin_playlist_cd
+                                                        ),
+                                                        tint = if (isPinned) Color.White else colors.textPrimary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
                                         Spacer(modifier = Modifier.height(10.dp))
                                         Text(
                                             text = pl.name,

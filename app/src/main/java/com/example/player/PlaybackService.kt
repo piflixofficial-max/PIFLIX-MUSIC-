@@ -79,6 +79,15 @@ class PlaybackService : MediaLibraryService() {
                     wrappedPlayer?.notifyAvailableCommandsChanged()
                 }
         }
+
+        serviceScope.launch {
+            controller.state
+                .map { Triple(it.currentTrack?.id, it.isPlaying, it.currentTrack?.isOfflineCached) }
+                .distinctUntilChanged()
+                .collect {
+                    com.example.widget.PiFlixMusicWidgetProvider.updateAll(this@PlaybackService)
+                }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {

@@ -698,16 +698,17 @@ class NetworkModule(
         .okHttpClient(okHttpClient)
         .bitmapConfig(android.graphics.Bitmap.Config.RGB_565)
         .allowRgb565(true)
+        .allowHardware(true)
         .respectCacheHeaders(false)
         .memoryCache {
             MemoryCache.Builder(context)
-                .maxSizePercent(if (capabilities.isLowSpec) 0.10 else 0.15)
+                .maxSizePercent(if (capabilities.isLowSpec) 0.16 else 0.24)
                 .build()
         }
         .diskCache {
             DiskCache.Builder()
                 .directory(context.cacheDir.resolve("poster_cache"))
-                .maxSizeBytes(if (capabilities.isLowSpec) 32L * 1024 * 1024 else 64L * 1024 * 1024)
+                .maxSizeBytes(if (capabilities.isLowSpec) 48L * 1024 * 1024 else 96L * 1024 * 1024)
                 .build()
         }
         .crossfade(false)

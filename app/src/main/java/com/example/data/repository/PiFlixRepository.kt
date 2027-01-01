@@ -40,9 +40,12 @@ import com.squareup.moshi.Types
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 sealed class AuthResult {
     data class Success(val username: String, val role: String) : AuthResult()
@@ -63,16 +66,82 @@ class PiFlixRepository(
     val serverUnavailableEvents = networkModule.serverUnavailableEvents
     val reauthRequiredEvents = networkModule.reauthRequiredEvents
 
-    val offlineTracksFlow: Flow<List<Track>> = offlineDao.observeAll().map { list ->
-        list.map { it.toDomain() }
+    private val offlineEntityCache = ConcurrentHashMap<Int, OfflineTrackEntity>()
+
+    val offlineTracksFlow: Flow<List<Track>> = offlineDao.observeAll()
+        .map { list ->
+            val valid = syncOfflineCache(list)
+            valid.map { it.toDomain() }
+        }
+        .flowOn(Dispatchers.IO)
+
+    val offlineMapFlow: Flow<Map<Int, OfflineTrackEntity>> = offlineDao.observeAll()
+        .map { list -> syncOfflineCache(list).associateBy { it.trackId } }
+        .flowOn(Dispatchers.IO)
+
+    private fun syncOfflineCache(list: List<OfflineTrackEntity>): List<OfflineTrackEntity> {
+        val validList = list.mapNotNull { entity ->
+            val audioFile = File(entity.localAudioPath)
+            if (!audioFile.exists() || audioFile.length() <= 0L) {
+                null
+            } else {
+                val poster = entity.localPosterPath?.takeIf { p ->
+                    val pf = File(p)
+                    pf.exists() && pf.length() > 0L
+                }
+                if (poster == entity.localPosterPath) entity else entity.copy(localPosterPath = poster)
+            }
+        }
+        val freshIds = validList.map { it.trackId }.toSet()
+        offlineEntityCache.keys.retainAll(freshIds)
+        validList.forEach { entity ->
+            offlineEntityCache[entity.trackId] = entity
+        }
+        return validList
     }
 
-    val offlineMapFlow: Flow<Map<Int, OfflineTrackEntity>> = offlineDao.observeAll().map { list ->
-        list.associateBy { it.trackId }
+    suspend fun refreshOfflineCache() = withContext(Dispatchers.IO) {
+        syncOfflineCache(offlineDao.getAllNow())
+    }
+
+    /**
+     * Ensures any track already downloaded on device plays from local storage
+     * rather than streaming over the network, regardless of which screen or
+     * cached list initiated playback.
+     */
+    fun resolvePlayableTrack(track: Track): Track {
+        val existingPath = track.localAudioPath
+        if (!existingPath.isNullOrBlank()) {
+            val f = File(existingPath)
+            if (f.exists() && f.length() > 0L) return track
+        }
+        val entity = offlineEntityCache[track.id] ?: return track.copy(localAudioPath = null)
+        val cachedFile = File(entity.localAudioPath)
+        if (!cachedFile.exists() || cachedFile.length() <= 0L) {
+            offlineEntityCache.remove(track.id)
+            return track.copy(localAudioPath = null)
+        }
+        val validPoster = entity.localPosterPath?.takeIf { p ->
+            val pf = File(p)
+            pf.exists() && pf.length() > 0L
+        }
+        return track.copy(
+            localAudioPath = entity.localAudioPath,
+            localPosterPath = validPoster ?: track.localPosterPath,
+            loudness = track.loudness ?: entity.loudness,
+            peakDb = track.peakDb ?: entity.peakDb,
+            bpm = track.bpm ?: entity.bpm,
+            musicalKey = track.musicalKey ?: entity.musicalKey,
+            introEnd = track.introEnd ?: entity.introEnd,
+            outroStart = track.outroStart ?: entity.outroStart,
+            analyzed = track.analyzed || entity.analyzed,
+            durationSec = if (track.durationSec > 0.0) track.durationSec else entity.duration
+        )
     }
 
     suspend fun initTokenFromStore(): Boolean {
         settingsDataStore.clearLegacyNonVercelSession()
+        runCatching { refreshOfflineCache() }
         val session = settingsDataStore.sessionFlow.first()
         if (!session.isLoggedIn) return false
         if (session.token == PiFlixConfig.COOKIE_SESSION_SENTINEL) {
@@ -317,23 +386,26 @@ class PiFlixRepository(
                 val json = adapter.toJson(dtos)
                 appCacheDao.upsertCache(AppCacheEntity(cacheKey, json, System.currentTimeMillis()))
             }
-            Result.success(dtos.map { dto ->
+            val mapped = dtos.map { dto ->
+                val overrideName = settingsDataStore.getPlaylistTitleOverride(dto.id)
                 UserPlaylist(
                     id = dto.id,
-                    name = dto.name,
+                    name = overrideName ?: dto.name,
                     count = dto.count,
                     posterUrls = dto.posters.mapNotNull { PiFlixConfig.resolveUrl(it) }
                 )
-            })
+            }
+            Result.success(mapped)
         } catch (t: Throwable) {
             val cachedJson = appCacheDao.getCache(cacheKey)
             if (!cachedJson.isNullOrBlank()) {
                 val cachedDtos = runCatching { adapter.fromJson(cachedJson) }.getOrNull()
                 if (!cachedDtos.isNullOrEmpty()) {
                     return@withContext Result.success(cachedDtos.map { dto ->
+                        val overrideName = settingsDataStore.getPlaylistTitleOverride(dto.id)
                         UserPlaylist(
                             id = dto.id,
-                            name = dto.name,
+                            name = overrideName ?: dto.name,
                             count = dto.count,
                             posterUrls = dto.posters.mapNotNull { PiFlixConfig.resolveUrl(it) }
                         )
@@ -346,13 +418,37 @@ class PiFlixRepository(
 
     suspend fun getPlaylistTracks(playlistId: Int): Result<Pair<String, List<Track>>> = withContext(Dispatchers.IO) {
         runCatching {
-            val offlineById = offlineDao.getAllNow().associateBy { it.trackId }
+            val allOffline = offlineDao.getAllNow()
+            syncOfflineCache(allOffline)
+            val offlineById = allOffline.associateBy { it.trackId }
             val detail = api.getPlaylistTracks(playlistId)
-            val tracks = detail.tracks
+            val rawTracks = detail.tracks
                 .filter { it.mediaType == null || it.mediaType == "audio" }
                 .map { it.toDomain(offlineById[it.id]) }
-            detail.name to tracks
+            val orderedIds = settingsDataStore.getPlaylistOrder(playlistId)
+            val orderedTracks = applyPlaylistOrder(rawTracks, orderedIds)
+            val displayName = settingsDataStore.getPlaylistTitleOverride(playlistId) ?: detail.name
+            displayName to orderedTracks
         }
+    }
+
+    private fun applyPlaylistOrder(tracks: List<Track>, orderedIds: List<Int>): List<Track> {
+        if (orderedIds.isEmpty()) return tracks
+        val rankById = orderedIds.withIndex().associate { it.value to it.index }
+        return tracks.withIndex().sortedWith(
+            compareBy<IndexedValue<Track>>(
+                { rankById[it.value.id] ?: Int.MAX_VALUE },
+                { it.index }
+            )
+        ).map { it.value }
+    }
+
+    suspend fun savePlaylistOrder(playlistId: Int, trackIds: List<Int>) = withContext(Dispatchers.IO) {
+        settingsDataStore.savePlaylistOrder(playlistId, trackIds)
+    }
+
+    suspend fun savePlaylistTitleOverride(playlistId: Int, newTitle: String) = withContext(Dispatchers.IO) {
+        settingsDataStore.savePlaylistTitleOverride(playlistId, newTitle)
     }
 
     suspend fun createPlaylist(name: String): Result<Int?> = withContext(Dispatchers.IO) {
@@ -389,6 +485,7 @@ class PiFlixRepository(
         runCatching {
             val resp = api.deletePlaylist(playlistId)
             if (!resp.success) error(resp.error ?: "Could not delete playlist")
+            settingsDataStore.clearPlaylistOverrides(playlistId)
         }
     }
 

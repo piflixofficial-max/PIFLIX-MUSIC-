@@ -48,6 +48,7 @@ data class HomeUiState(
     val resumeTrack: ResumeResponse? = null,
     val smartMixes: List<SmartMix> = emptyList(),
     val userPlaylists: List<UserPlaylist> = emptyList(),
+    val pinnedPlaylistIds: Set<Int> = emptySet(),
     val heavyTracks: List<Track> = emptyList(),
     val recentTracks: List<Track> = emptyList(),
     val offlineCount: Int = 0,
@@ -62,6 +63,7 @@ data class LibraryUiState(
     val sort: LibrarySort = LibrarySort.ADDED,
     val filter: LibraryFilter = LibraryFilter.ALL,
     val tracks: List<Track> = emptyList(),
+    val offlineTracks: List<Track> = emptyList(),
     val favoriteIds: Set<Int> = emptySet(),
     val offlineIds: Set<Int> = emptySet(),
     val downloads: Map<Int, DownloadProgress> = emptyMap(),
@@ -74,6 +76,7 @@ data class PlaylistsUiState(
     val isLoading: Boolean = true,
     val smartMixes: List<SmartMix> = emptyList(),
     val userPlaylists: List<UserPlaylist> = emptyList(),
+    val pinnedPlaylistIds: Set<Int> = emptySet(),
     val importStatus: MusicJobStatusDto? = null,
     val errorMessage: String? = null
 )
@@ -87,6 +90,7 @@ data class PlaylistDetailUiState(
     val playlistId: Int? = null,
     val smartSlug: String? = null,
     val tracks: List<Track> = emptyList(),
+    val pickerTracks: List<Track> = emptyList(),
     val errorMessage: String? = null
 )
 
@@ -121,6 +125,12 @@ class LibraryViewModel(
         viewModelScope.launch {
             settingsDataStore.recentSearchesFlow.collect { recent ->
                 _libraryState.update { it.copy(recentSearches = recent) }
+            }
+        }
+        viewModelScope.launch {
+            settingsDataStore.pinnedPlaylistsFlow.collect { pinned ->
+                _homeState.update { it.copy(pinnedPlaylistIds = pinned) }
+                _playlistsState.update { it.copy(pinnedPlaylistIds = pinned) }
             }
         }
     }
@@ -158,14 +168,31 @@ class LibraryViewModel(
                     merged
                 }
 
+                val allOfflineTracks = offMap.values
+                    .sortedByDescending { it.savedAtMs }
+                    .map { it.toDomain() }
+
                 _libraryState.update {
                     it.copy(
                         tracks = finalTracks,
+                        offlineTracks = allOfflineTracks,
                         offlineIds = offMap.keys,
                         downloads = dls
                     )
                 }
-                _homeState.update { it.copy(offlineCount = offMap.size) }
+                _homeState.update { home ->
+                    home.copy(
+                        offlineCount = offMap.size,
+                        heavyTracks = home.heavyTracks.map { tr ->
+                            val off = offMap[tr.id]
+                            tr.copy(localAudioPath = off?.localAudioPath, localPosterPath = off?.localPosterPath)
+                        },
+                        recentTracks = home.recentTracks.map { tr ->
+                            val off = offMap[tr.id]
+                            tr.copy(localAudioPath = off?.localAudioPath, localPosterPath = off?.localPosterPath)
+                        }
+                    )
+                }
 
                 // Sync offline state into currently shown detail tracks too
                 _detailState.update { detail ->
@@ -292,6 +319,24 @@ class LibraryViewModel(
         }
     }
 
+    fun submitSearchImmediate(query: String) {
+        val clean = query.trim()
+        _libraryState.update { it.copy(searchQuery = clean) }
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            if (clean.isNotBlank()) {
+                settingsDataStore.addRecentSearch(clean)
+            }
+            refreshLibrary()
+        }
+    }
+
+    fun removeRecentSearch(query: String) {
+        viewModelScope.launch {
+            settingsDataStore.removeRecentSearch(query)
+        }
+    }
+
     fun clearRecentSearches() {
         viewModelScope.launch {
             settingsDataStore.clearRecentSearches()
@@ -384,9 +429,10 @@ class LibraryViewModel(
                     posterUrl = com.example.data.remote.PiFlixConfig.resolveUrl(resume.poster)
                         ?: com.example.data.remote.PiFlixConfig.posterUrl(tid, 360)
                 )
-            val allRecent = _homeState.value.recentTracks.ifEmpty { listOf(existing) }
-            val startIdx = allRecent.indexOfFirst { it.id == existing.id }
-            val queue = if (startIdx >= 0) allRecent else listOf(existing) + allRecent
+            val playableExisting = repository.resolvePlayableTrack(existing)
+            val allRecent = _homeState.value.recentTracks.ifEmpty { listOf(playableExisting) }
+            val startIdx = allRecent.indexOfFirst { it.id == playableExisting.id }
+            val queue = if (startIdx >= 0) allRecent else listOf(playableExisting) + allRecent
             val idx = if (startIdx >= 0) startIdx else 0
             playerController.playQueue(
                 tracks = queue,
@@ -501,11 +547,64 @@ class LibraryViewModel(
         }
     }
 
+    fun renamePlaylist(playlistId: Int, newName: String) {
+        val clean = newName.trim()
+        if (clean.isBlank()) return
+        viewModelScope.launch {
+            repository.savePlaylistTitleOverride(playlistId, clean)
+            _detailState.update { st ->
+                if (st.playlistId == playlistId) st.copy(title = clean) else st
+            }
+            _playlistsState.update { st ->
+                st.copy(userPlaylists = st.userPlaylists.map { if (it.id == playlistId) it.copy(name = clean) else it })
+            }
+            _homeState.update { st ->
+                st.copy(userPlaylists = st.userPlaylists.map { if (it.id == playlistId) it.copy(name = clean) else it })
+            }
+            _toastEvents.tryEmit("Playlist renamed")
+        }
+    }
+
+    fun moveTrackInPlaylist(playlistId: Int, fromIndex: Int, toIndex: Int) {
+        val current = _detailState.value
+        if (current.playlistId != playlistId) return
+        if (fromIndex !in current.tracks.indices || toIndex !in current.tracks.indices || fromIndex == toIndex) return
+        val reordered = current.tracks.toMutableList().apply {
+            val item = removeAt(fromIndex)
+            add(toIndex, item)
+        }
+        _detailState.update { it.copy(tracks = reordered) }
+        viewModelScope.launch {
+            repository.savePlaylistOrder(playlistId, reordered.map { it.id })
+        }
+    }
+
+    fun loadTracksForPlaylistPicker() {
+        viewModelScope.launch {
+            val existing = (rawTracks.value + _libraryState.value.offlineTracks).distinctBy { it.id }
+            if (existing.isNotEmpty()) {
+                _detailState.update { it.copy(pickerTracks = existing) }
+            }
+            repository.getAudioTracks(tab = "audio", sort = "title").onSuccess { fetched ->
+                val merged = (fetched + _libraryState.value.offlineTracks).distinctBy { it.id }
+                _detailState.update { it.copy(pickerTracks = merged) }
+            }
+        }
+    }
+
     fun addTrackToPlaylist(playlistId: Int, trackId: Int) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, trackId).onSuccess {
                 _toastEvents.tryEmit("Added to playlist")
                 val track = rawTracks.value.find { it.id == trackId }
+                    ?: _detailState.value.pickerTracks.find { it.id == trackId }
+                if (track != null && _detailState.value.playlistId == playlistId &&
+                    _detailState.value.tracks.none { it.id == trackId }
+                ) {
+                    val updated = _detailState.value.tracks + repository.resolvePlayableTrack(track)
+                    _detailState.update { it.copy(tracks = updated, subtitle = "${updated.size} tracks") }
+                    repository.savePlaylistOrder(playlistId, updated.map { it.id })
+                }
                 if (track != null && !track.isOfflineCached) {
                     repository.downloadManager.enqueue(track)
                     _toastEvents.tryEmit("Auto-downloading playlist track: \"${track.title}\"")
@@ -521,8 +620,14 @@ class LibraryViewModel(
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackId).onSuccess {
                 _toastEvents.tryEmit("Removed from playlist")
-                openUserPlaylist(playlistId)
+                val updated = _detailState.value.tracks.filterNot { it.id == trackId }
+                if (_detailState.value.playlistId == playlistId) {
+                    _detailState.update { it.copy(tracks = updated, subtitle = "${updated.size} tracks") }
+                    repository.savePlaylistOrder(playlistId, updated.map { it.id })
+                }
                 refreshPlaylists()
+            }.onFailure { err ->
+                _toastEvents.tryEmit(err.localizedMessage ?: "Could not remove track")
             }
         }
     }
@@ -572,5 +677,12 @@ class LibraryViewModel(
 
     fun setDarkTheme(isDark: Boolean) {
         viewModelScope.launch { settingsDataStore.setDarkTheme(isDark) }
+    }
+
+    fun togglePinPlaylist(playlistId: Int) {
+        viewModelScope.launch {
+            val pinned = settingsDataStore.togglePinPlaylist(playlistId)
+            _toastEvents.tryEmit(if (pinned) "Pinned playlist to Home" else "Unpinned playlist from Home")
+        }
     }
 }

@@ -13,13 +13,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -34,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -69,7 +77,8 @@ fun PlaylistsScreen(
     onCreatePlaylist: (String) -> Unit,
     onImportUrl: (String) -> Unit,
     onOpenSmartMix: (SmartMix) -> Unit,
-    onOpenUserPlaylist: (UserPlaylist) -> Unit
+    onOpenUserPlaylist: (UserPlaylist) -> Unit,
+    onTogglePinPlaylist: (Int) -> Unit = {}
 ) {
     val colors = PiFlixTheme.colors
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -97,6 +106,10 @@ fun PlaylistsScreen(
         unfocusedTextColor = colors.textPrimary,
         cursorColor = colors.accentCrimson
     )
+
+    val orderedUserPlaylists = remember(state.userPlaylists, state.pinnedPlaylistIds) {
+        state.userPlaylists.sortedByDescending { it.id in state.pinnedPlaylistIds }
+    }
 
     Column(
         modifier = Modifier
@@ -316,12 +329,13 @@ fun PlaylistsScreen(
                 }
             }
 
-            items(state.userPlaylists.chunked(2), key = { row -> "pl_${row.joinToString("_") { it.id.toString() }}" }) { pair ->
+            items(orderedUserPlaylists.chunked(2), key = { row -> "pl_${row.joinToString("_") { it.id.toString() }}" }) { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                         pair.forEach { pl ->
+                            val isPinned = pl.id in state.pinnedPlaylistIds
                             ClayPanel(
                                 modifier = Modifier
                                     .weight(1f)
@@ -330,14 +344,53 @@ fun PlaylistsScreen(
                                 shape = RoundedCornerShape(22.dp)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
-                                    CollageArtwork(
-                                        posters = pl.posterUrls,
-                                        imageLoader = imageLoader,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .aspectRatio(1f),
-                                        cornerRadius = 12.dp
-                                    )
+                                    Box {
+                                        CollageArtwork(
+                                            posters = pl.posterUrls,
+                                            imageLoader = imageLoader,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .aspectRatio(1f),
+                                            cornerRadius = 12.dp
+                                        )
+                                        if (isPinned) {
+                                            TerminalBadge(
+                                                text = "PINNED",
+                                                accent = colors.accentCrimson,
+                                                filled = true,
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(6.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onTogglePinPlaylist(pl.id) },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .defaultMinSize(48.dp, 48.dp)
+                                                .testTag("playlists_pin_btn_${pl.id}")
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(30.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (isPinned) colors.accentCrimson
+                                                        else colors.backgroundDeep.copy(alpha = 0.78f)
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                                    contentDescription = stringResource(
+                                                        if (isPinned) R.string.unpin_playlist_cd else R.string.pin_playlist_cd
+                                                    ),
+                                                    tint = if (isPinned) Color.White else colors.textPrimary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Spacer(modifier = Modifier.height(10.dp))
                                     Text(
                                         text = pl.name,

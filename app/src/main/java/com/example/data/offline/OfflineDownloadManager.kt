@@ -1,8 +1,11 @@
 package com.example.data.offline
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.example.data.local.OfflineTrackDao
 import com.example.data.local.OfflineTrackEntity
+import com.example.data.local.SettingsDataStore
 import com.example.data.remote.LyricsResponse
 import com.example.data.remote.PiFlixApi
 import com.example.data.remote.PiFlixConfig
@@ -29,21 +32,33 @@ import java.util.Collections
 import java.util.LinkedHashSet
 
 /**
- * Manages offline downloads ensuring songs are downloaded strictly one by one (serial queue)
- * and requesting only one song at a time from the network, complete with all metadata, artwork, and lyrics.
+ * Manages offline downloads strictly one by one (serial queue) with optional Wi-Fi-only gating
+ * plus a separate LRU smart pre-cache for the next queued song.
  */
 class OfflineDownloadManager(
     context: Context,
     private val okHttpClient: OkHttpClient,
     private val api: PiFlixApi,
     private val dao: OfflineTrackDao,
-    private val moshi: Moshi
+    private val moshi: Moshi,
+    private val settingsDataStore: SettingsDataStore? = null
 ) {
+    private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val offlineDir = File(context.filesDir, "offline").apply { mkdirs() }
+    private val offlineDir = File(appContext.filesDir, "offline").apply { mkdirs() }
+    private val precacheDir = File(appContext.cacheDir, "precache").apply { mkdirs() }
 
     private val _downloads = MutableStateFlow<Map<Int, DownloadProgress>>(emptyMap())
     val downloads: StateFlow<Map<Int, DownloadProgress>> = _downloads.asStateFlow()
+
+    private val _waitingForWifi = MutableStateFlow(false)
+    val waitingForWifi: StateFlow<Boolean> = _waitingForWifi.asStateFlow()
+
+    @Volatile
+    private var wifiOnlyEnabled: Boolean = false
+
+    @Volatile
+    private var smartPrecacheEnabled: Boolean = true
 
     // FIFO queue ensuring songs are downloaded strictly one by one
     private val downloadQueue = Collections.synchronizedList(mutableListOf<Track>())
@@ -51,9 +66,122 @@ class OfflineDownloadManager(
     private var workerJob: Job? = null
     private var activeDownloadJob: Job? = null
     private var activeTrackId: Int? = null
+    private var precacheJob: Job? = null
 
     init {
+        settingsDataStore?.let { store ->
+            scope.launch {
+                store.preferencesFlow.collect { prefs ->
+                    wifiOnlyEnabled = prefs.wifiOnlyDownloads
+                    smartPrecacheEnabled = prefs.smartPrecacheNext
+                    if (!prefs.wifiOnlyDownloads) {
+                        _waitingForWifi.value = false
+                    }
+                    if (!prefs.smartPrecacheNext) {
+                        precacheJob?.cancel()
+                    }
+                }
+            }
+        }
         startWorker()
+    }
+
+    fun isOnUnmeteredWifi(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            !cm.isActiveNetworkMetered
+    }
+
+    fun getPrecachedFile(trackId: Int): File? {
+        val file = File(precacheDir, "track_$trackId.mp3")
+        return if (file.exists() && file.length() > 0L) file else null
+    }
+
+    fun getPrecacheStats(): Pair<Int, Long> {
+        val files = precacheDir.listFiles()?.filter { it.isFile && it.name.endsWith(".mp3") }.orEmpty()
+        return files.size to files.sumOf { it.length() }
+    }
+
+    fun clearPrecache() {
+        precacheJob?.cancel()
+        scope.launch {
+            precacheDir.listFiles()?.forEach { runCatching { it.delete() } }
+        }
+    }
+
+    /**
+     * Pre-caches the complete audio file for the upcoming queued track into app cache
+     * (LRU capped to 3 tracks / ~45 MB) so gapless transitions start instantaneously.
+     */
+    fun precacheNextTrack(track: Track) {
+        if (!smartPrecacheEnabled) return
+        if (track.isOfflineCached) return
+        if (getPrecachedFile(track.id) != null) return
+        if (wifiOnlyEnabled && !isOnUnmeteredWifi()) return
+
+        precacheJob?.cancel()
+        precacheJob = scope.launch {
+            val tempFile = File(precacheDir, "track_${track.id}.tmp")
+            val finalFile = File(precacheDir, "track_${track.id}.mp3")
+            try {
+                val req = Request.Builder().url(PiFlixConfig.streamUrl(track.id)).build()
+                okHttpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@launch
+                    val body = resp.body ?: return@launch
+                    val expectedLen = body.contentLength()
+                    // Skip unreasonably huge lossless files (> 24 MB) in background pre-cache
+                    if (expectedLen > 24L * 1024 * 1024) return@launch
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (isActive) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > 24L * 1024 * 1024) {
+                                    runCatching { tempFile.delete() }
+                                    return@launch
+                                }
+                                output.write(buf, 0, read)
+                            }
+                            if (expectedLen > 0L && total != expectedLen) {
+                                runCatching { tempFile.delete() }
+                                return@launch
+                            }
+                        }
+                    }
+                }
+                if (tempFile.exists() && tempFile.length() > 0L) {
+                    if (finalFile.exists()) finalFile.delete()
+                    if (!tempFile.renameTo(finalFile)) {
+                        tempFile.copyTo(finalFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    trimPrecacheLru()
+                }
+            } catch (_: Throwable) {
+                runCatching { tempFile.delete() }
+            }
+        }
+    }
+
+    private fun trimPrecacheLru() {
+        val files = precacheDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".mp3") }
+            ?.sortedByDescending { it.lastModified() }
+            .orEmpty()
+        var totalBytes = 0L
+        files.forEachIndexed { idx, file ->
+            totalBytes += file.length()
+            if (idx >= 3 || totalBytes > 45L * 1024 * 1024) {
+                runCatching { file.delete() }
+            }
+        }
     }
 
     fun enqueue(track: Track) {
@@ -96,6 +224,14 @@ class OfflineDownloadManager(
     private fun startWorker() {
         workerJob = scope.launch {
             while (isActive) {
+                val hasPending = synchronized(downloadQueue) { downloadQueue.isNotEmpty() }
+                if (hasPending && wifiOnlyEnabled && !isOnUnmeteredWifi()) {
+                    _waitingForWifi.value = true
+                    delay(1500L)
+                    continue
+                }
+                _waitingForWifi.value = false
+
                 val nextTrack = synchronized(downloadQueue) {
                     if (downloadQueue.isNotEmpty()) downloadQueue.removeAt(0) else null
                 }
@@ -124,38 +260,43 @@ class OfflineDownloadManager(
         val posterFile = File(offlineDir, "poster_${track.id}.jpg")
 
         try {
-            // 1. Download audio stream (requesting only one song at a time)
-            val streamReq = Request.Builder().url(PiFlixConfig.streamUrl(track.id)).build()
-            okHttpClient.newCall(streamReq).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                val body = resp.body ?: error("Empty stream")
-                val totalBytes = body.contentLength().coerceAtLeast(1L)
-                body.byteStream().use { input ->
-                    FileOutputStream(tempAudio).use { output ->
-                        val buf = ByteArray(16 * 1024)
-                        var copied = 0L
-                        var lastReported = -1
-                        while (true) {
-                            val read = input.read(buf)
-                            if (read <= 0) break
-                            output.write(buf, 0, read)
-                            copied += read
-                            val pct = ((copied * 100L) / totalBytes).toInt().coerceIn(0, 99)
-                            if (pct != lastReported && (pct - lastReported >= 3 || pct == 99)) {
-                                lastReported = pct
-                                _downloads.update {
-                                    it + (track.id to DownloadProgress(track.id, pct / 100f))
+            // Promote already pre-cached complete file directly to offline storage when available
+            val precached = getPrecachedFile(track.id)
+            if (precached != null) {
+                precached.copyTo(finalAudio, overwrite = true)
+                _downloads.update { it + (track.id to DownloadProgress(track.id, 0.99f)) }
+            } else {
+                val streamReq = Request.Builder().url(PiFlixConfig.streamUrl(track.id)).build()
+                okHttpClient.newCall(streamReq).execute().use { resp ->
+                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                    val body = resp.body ?: error("Empty stream")
+                    val totalBytes = body.contentLength().coerceAtLeast(1L)
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempAudio).use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            var copied = 0L
+                            var lastReported = -1
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read)
+                                copied += read
+                                val pct = ((copied * 100L) / totalBytes).toInt().coerceIn(0, 99)
+                                if (pct != lastReported && (pct - lastReported >= 3 || pct == 99)) {
+                                    lastReported = pct
+                                    _downloads.update {
+                                        it + (track.id to DownloadProgress(track.id, pct / 100f))
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-
-            if (finalAudio.exists()) finalAudio.delete()
-            if (!tempAudio.renameTo(finalAudio)) {
-                tempAudio.copyTo(finalAudio, overwrite = true)
-                tempAudio.delete()
+                if (finalAudio.exists()) finalAudio.delete()
+                if (!tempAudio.renameTo(finalAudio)) {
+                    tempAudio.copyTo(finalAudio, overwrite = true)
+                    tempAudio.delete()
+                }
             }
 
             // 2. Download artwork poster with metadata

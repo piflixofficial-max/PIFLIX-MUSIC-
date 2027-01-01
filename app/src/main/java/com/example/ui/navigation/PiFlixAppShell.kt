@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.Home
@@ -112,6 +113,7 @@ import com.example.ui.screens.NowPlayingOverlay
 import com.example.ui.screens.PartyAndStatsScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PlaylistsScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.PiFlixMusicTheme
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.AuthUiState
@@ -139,6 +141,9 @@ data class PartyAndStatsRoute(
     val initialTab: Int = 0
 )
 
+@Serializable
+data object SettingsRoute
+
 private data class RailTabItem(
     val pageIndex: Int,
     val labelRes: Int,
@@ -165,8 +170,8 @@ fun PiFlixAppRoot(container: AppContainer) {
             AnimatedContent(
                 targetState = authState is AuthUiState.Authenticated,
                 transitionSpec = {
-                    (fadeIn(tween(300)) + slideInVertically(tween(300)) { it / 16 }) togetherWith
-                        fadeOut(tween(220))
+                    (fadeIn(tween(200, easing = FastOutSlowInEasing)) + slideInVertically(tween(200)) { it / 20 }) togetherWith
+                        fadeOut(tween(140))
                 },
                 label = "authShellSwitch"
             ) { isAuthed ->
@@ -232,6 +237,7 @@ private fun AuthenticatedAppShell(
     val glowColors by playerVm.glowColors.collectAsStateWithLifecycle()
     val statsState by partyStatsVm.statsState.collectAsStateWithLifecycle()
     val partyState by partyStatsVm.partyState.collectAsStateWithLifecycle()
+    val waitingForWifi by container.offlineDownloadManager.waitingForWifi.collectAsStateWithLifecycle()
 
     var nowPlayingExpanded by rememberSaveable { mutableStateOf(false) }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
@@ -304,7 +310,10 @@ private fun AuthenticatedAppShell(
     val isInPartyStatsRoute = remember(backStackEntry) {
         backStackEntry?.destination?.hasRoute(PartyAndStatsRoute::class) == true
     }
-    val isInSecondaryRoute = isInDetailRoute || isInPartyStatsRoute
+    val isInSettingsRoute = remember(backStackEntry) {
+        backStackEntry?.destination?.hasRoute(SettingsRoute::class) == true
+    }
+    val isInSecondaryRoute = isInDetailRoute || isInPartyStatsRoute || isInSettingsRoute
     val colors = PiFlixTheme.colors
 
     val selectTab: (Int) -> Unit = remember(isInSecondaryRoute, navController, scope, pagerState) {
@@ -324,6 +333,15 @@ private fun AuthenticatedAppShell(
             menuExpanded = false
             requestedPartyStatsTab = tabIndex
             navController.navigate(PartyAndStatsRoute(initialTab = tabIndex)) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val openSettings: () -> Unit = remember(navController) {
+        {
+            menuExpanded = false
+            navController.navigate(SettingsRoute) {
                 launchSingleTop = true
             }
         }
@@ -484,6 +502,8 @@ private fun AuthenticatedAppShell(
     val quickSearchSub = stringResource(R.string.quick_action_search_sub)
     val quickPartyTitle = stringResource(R.string.quick_action_party)
     val quickPartySub = stringResource(R.string.quick_action_party_sub)
+    val quickSettingsTitle = stringResource(R.string.quick_action_settings)
+    val quickSettingsSub = stringResource(R.string.quick_action_settings_sub)
 
     val quickMenuActions = remember(
         quickShuffleTitle,
@@ -491,6 +511,7 @@ private fun AuthenticatedAppShell(
         quickImportTitle,
         quickSearchTitle,
         quickPartyTitle,
+        quickSettingsTitle,
         colors
     ) {
         listOf(
@@ -542,6 +563,14 @@ private fun AuthenticatedAppShell(
                 accent = colors.accentCopperBright,
                 tag = "quick_menu_party",
                 onClick = { openPartyOrStats(1) }
+            ),
+            QuickMenuAction(
+                title = quickSettingsTitle,
+                subtitle = quickSettingsSub,
+                icon = Icons.Default.Settings,
+                accent = colors.accentGreen,
+                tag = "quick_menu_settings",
+                onClick = { openSettings() }
             )
         )
     }
@@ -585,6 +614,9 @@ private fun AuthenticatedAppShell(
     val onSelectPartyLambda = remember {
         { openPartyOrStats(1) }
     }
+    val onSelectSettingsLambda = remember {
+        { openSettings() }
+    }
 
     PushOverDrawerContainer(
         isOpen = drawerOpen,
@@ -600,6 +632,7 @@ private fun AuthenticatedAppShell(
         onSelectPlaylists = onSelectPlaylistsLambda,
         onSelectStats = onSelectStatsLambda,
         onSelectParty = onSelectPartyLambda,
+        onSelectSettings = onSelectSettingsLambda,
         onToggleTheme = onToggleThemeLambda,
         onRefresh = onRefreshLambda,
         onLogout = onLogout
@@ -620,7 +653,7 @@ private fun AuthenticatedAppShell(
             }
             val bottomContentClearance by animateDpAsState(
                 targetValue = targetBottomClearance,
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                animationSpec = tween(150, easing = FastOutSlowInEasing),
                 label = "bottomClearance"
             )
             val contentBottomPadding = remember(bottomContentClearance) {
@@ -668,20 +701,20 @@ private fun AuthenticatedAppShell(
                             navController = navController,
                             startDestination = MainTabsRoute,
                             enterTransition = {
-                                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 5 } +
-                                    fadeIn(tween(200, easing = FastOutSlowInEasing))
+                                slideInHorizontally(tween(170, easing = FastOutSlowInEasing)) { it / 6 } +
+                                    fadeIn(tween(140, easing = FastOutSlowInEasing))
                             },
                             exitTransition = {
-                                slideOutHorizontally(tween(150, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                    fadeOut(tween(130, easing = FastOutSlowInEasing))
+                                slideOutHorizontally(tween(110, easing = FastOutSlowInEasing)) { -it / 7 } +
+                                    fadeOut(tween(100, easing = FastOutSlowInEasing))
                             },
                             popEnterTransition = {
-                                slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { -it / 6 } +
-                                    fadeIn(tween(200, easing = FastOutSlowInEasing))
+                                slideInHorizontally(tween(170, easing = FastOutSlowInEasing)) { -it / 7 } +
+                                    fadeIn(tween(140, easing = FastOutSlowInEasing))
                             },
                             popExitTransition = {
-                                slideOutHorizontally(tween(160, easing = FastOutSlowInEasing)) { it / 4 } +
-                                    fadeOut(tween(130, easing = FastOutSlowInEasing))
+                                slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { it / 5 } +
+                                    fadeOut(tween(100, easing = FastOutSlowInEasing))
                             },
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize()
                         ) {
@@ -714,6 +747,8 @@ private fun AuthenticatedAppShell(
                                                 username = username,
                                                 currentTrackId = playerState.currentTrack?.id,
                                                 favoriteIds = libraryState.favoriteIds,
+                                                offlineIds = libraryState.offlineIds,
+                                                stats = statsState.stats,
                                                 downloads = libraryState.downloads,
                                                 isDarkTheme = isDarkTheme,
                                                 imageLoader = container.networkModule.imageLoader,
@@ -754,7 +789,10 @@ private fun AuthenticatedAppShell(
                                                 onOpenPlaylists = onSelectPlaylistsLambda,
                                                 onOpenOfflineDownloads = onSelectOfflineLambda,
                                                 onOpenStats = onSelectStatsLambda,
-                                                onOpenWatchParty = onSelectPartyLambda
+                                                onOpenWatchParty = onSelectPartyLambda,
+                                                onTogglePinPlaylist = { libraryVm.togglePinPlaylist(it) },
+                                                onPlayNextTrack = { playerVm.playNext(it) },
+                                                onAddToQueueTrack = { playerVm.addToQueue(it) }
                                             )
 
                                             1 -> LibraryScreen(
@@ -768,6 +806,9 @@ private fun AuthenticatedAppShell(
                                                     if (pagerState.currentPage == 1) isNavCondensed = it
                                                 },
                                                 onSearchChange = { libraryVm.updateSearchQuery(it) },
+                                                onSubmitSearch = { libraryVm.submitSearchImmediate(it) },
+                                                onRemoveRecentSearch = { libraryVm.removeRecentSearch(it) },
+                                                onClearRecentSearches = { libraryVm.clearRecentSearches() },
                                                 onSortChange = { libraryVm.updateSort(it) },
                                                 onFilterChange = { libraryVm.updateFilter(it) },
                                                 onPlayTrack = { tr ->
@@ -776,7 +817,9 @@ private fun AuthenticatedAppShell(
                                                 onMoreOptions = { tr ->
                                                     sheetFromPlaylistId = null
                                                     sheetTrack = tr
-                                                }
+                                                },
+                                                onPlayNextTrack = { playerVm.playNext(it) },
+                                                onAddToQueueTrack = { playerVm.addToQueue(it) }
                                             )
 
                                             2 -> PlaylistsScreen(
@@ -798,7 +841,8 @@ private fun AuthenticatedAppShell(
                                                 onOpenUserPlaylist = { pl ->
                                                     libraryVm.openUserPlaylist(pl.id)
                                                     navController.navigate(PlaylistDetailRoute(playlistId = pl.id))
-                                                }
+                                                },
+                                                onTogglePinPlaylist = { libraryVm.togglePinPlaylist(it) }
                                             )
 
                                             3 -> DownloadsScreen(
@@ -806,6 +850,15 @@ private fun AuthenticatedAppShell(
                                                 currentTrackId = playerState.currentTrack?.id,
                                                 imageLoader = container.networkModule.imageLoader,
                                                 bottomContentPadding = contentBottomPadding,
+                                                wifiOnlyDownloads = playerState.preferences.wifiOnlyDownloads,
+                                                smartPrecacheNext = playerState.preferences.smartPrecacheNext,
+                                                waitingForWifi = waitingForWifi,
+                                                onWifiOnlyChange = { enabled ->
+                                                    scope.launch { container.settingsDataStore.setWifiOnlyDownloads(enabled) }
+                                                },
+                                                onSmartPrecacheChange = { enabled ->
+                                                    scope.launch { container.settingsDataStore.setSmartPrecacheNext(enabled) }
+                                                },
                                                 onOpenDrawer = onOpenDrawerLambda,
                                                 onScrollCondenseChange = {
                                                     if (pagerState.currentPage == 3) isNavCondensed = it
@@ -815,7 +868,9 @@ private fun AuthenticatedAppShell(
                                                 onMoreOptions = { tr ->
                                                     sheetTrack = tr
                                                     sheetFromPlaylistId = null
-                                                }
+                                                },
+                                                onPlayNextTrack = { playerVm.playNext(it) },
+                                                onAddToQueueTrack = { playerVm.addToQueue(it) }
                                             )
                                         }
                                     }
@@ -845,11 +900,30 @@ private fun AuthenticatedAppShell(
                                     onDeletePlaylist = { pid ->
                                         libraryVm.deletePlaylist(pid) { navController.popBackStack() }
                                     },
+                                    onRenamePlaylist = { pid, newName ->
+                                        libraryVm.renamePlaylist(pid, newName)
+                                    },
+                                    onMoveTrack = { pid, from, to ->
+                                        libraryVm.moveTrackInPlaylist(pid, from, to)
+                                    },
+                                    onRemoveTrack = { pid, tid ->
+                                        libraryVm.removeTrackFromPlaylist(pid, tid)
+                                    },
+                                    onOpenAddSongs = {
+                                        libraryVm.loadTracksForPlaylistPicker()
+                                    },
+                                    onAddTrackToPlaylist = { pid, tid ->
+                                        libraryVm.addTrackToPlaylist(pid, tid)
+                                    },
                                     onPlayTrack = { tr, list -> libraryVm.playTrackInList(tr, list) },
                                     onMoreOptions = { tr ->
                                         sheetFromPlaylistId = if (!detailState.isSmartMix) detailState.playlistId else null
                                         sheetTrack = tr
-                                    }
+                                    },
+                                    isPinned = detailState.playlistId != null && detailState.playlistId in playlistsState.pinnedPlaylistIds,
+                                    onTogglePin = { libraryVm.togglePinPlaylist(it) },
+                                    onPlayNextTrack = { playerVm.playNext(it) },
+                                    onAddToQueueTrack = { playerVm.addToQueue(it) }
                                 )
                             }
 
@@ -875,6 +949,32 @@ private fun AuthenticatedAppShell(
                                     onLeaveParty = { partyStatsVm.leaveParty() },
                                     onChatInputChange = { partyStatsVm.updateChatInput(it) },
                                     onSendChat = { partyStatsVm.sendChat() }
+                                )
+                            }
+
+                            composable<SettingsRoute> {
+                                SettingsScreen(
+                                    playerState = playerState,
+                                    isDarkTheme = isDarkTheme,
+                                    waitingForWifi = waitingForWifi,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenDrawer = onOpenDrawerLambda,
+                                    onScrollCondenseChange = { isNavCondensed = it },
+                                    onAutomixEnabledChange = { playerVm.setAutomixEnabled(it) },
+                                    onAutomixSecondsChange = { playerVm.setAutomixSeconds(it) },
+                                    onSameAlbumGaplessChange = { playerVm.setSameAlbumGapless(it) },
+                                    onNormalizeVolumeChange = { playerVm.setNormalizeVolume(it) },
+                                    onVibeEnabledChange = { playerVm.setVibeEnabled(it) },
+                                    onEqChange = { b, m, t -> playerVm.setEqBands(b, m, t) },
+                                    onSleepTimerSelect = { playerVm.setSleepTimer(it) },
+                                    onWifiOnlyChange = { enabled ->
+                                        scope.launch { container.settingsDataStore.setWifiOnlyDownloads(enabled) }
+                                    },
+                                    onSmartPrecacheChange = { enabled ->
+                                        scope.launch { container.settingsDataStore.setSmartPrecacheNext(enabled) }
+                                    },
+                                    onToggleTheme = onToggleThemeLambda
                                 )
                             }
                         }
@@ -988,14 +1088,7 @@ private fun AuthenticatedAppShell(
                     onMoveQueueItem = { from, to -> playerVm.moveQueueItem(from, to) },
                     onRemoveFromQueue = { playerVm.removeFromQueue(it) },
                     onClearUpcoming = { playerVm.clearUpcomingQueue() },
-                    onSaveQueueAsPlaylist = { playerVm.saveQueueAsPlaylist(it) },
-                    onAutomixEnabledChange = { playerVm.setAutomixEnabled(it) },
-                    onAutomixSecondsChange = { playerVm.setAutomixSeconds(it) },
-                    onSameAlbumGaplessChange = { playerVm.setSameAlbumGapless(it) },
-                    onNormalizeVolumeChange = { playerVm.setNormalizeVolume(it) },
-                    onVibeEnabledChange = { playerVm.setVibeEnabled(it) },
-                    onEqChange = { b, m, t -> playerVm.setEqBands(b, m, t) },
-                    onSleepTimerSelect = { playerVm.setSleepTimer(it) }
+                    onSaveQueueAsPlaylist = { playerVm.saveQueueAsPlaylist(it) }
                 )
             }
         }

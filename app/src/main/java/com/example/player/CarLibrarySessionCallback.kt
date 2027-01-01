@@ -249,8 +249,19 @@ class CarLibrarySessionCallback(
 
         val parsed = parseTrackMediaId(requested.mediaId)
         if (parsed != null) {
-            val contextTracks = loadContextTracks(parsed.contextKey)
-            val targetIdx = contextTracks.indexOfFirst { it.id == parsed.trackId }
+            val isShuffleAll = parsed.contextKey == CTX_SHUFFLE_ALL
+            val isShuffleOffline = parsed.contextKey == CTX_SHUFFLE_OFFLINE
+            val baseKey = when {
+                isShuffleAll -> CTX_ALL
+                isShuffleOffline -> CTX_OFFLINE
+                else -> parsed.contextKey
+            }
+            val contextTracks = loadContextTracks(baseKey).map { repository.resolvePlayableTrack(it) }
+            val targetIdx = if (isShuffleAll || isShuffleOffline) {
+                if (contextTracks.isNotEmpty()) contextTracks.indices.random() else -1
+            } else {
+                contextTracks.indexOfFirst { it.id == parsed.trackId }
+            }
             if (targetIdx >= 0) {
                 val track = contextTracks[targetIdx]
                 val effectivePosMs = when {
@@ -258,14 +269,17 @@ class CarLibrarySessionCallback(
                     parsed.contextKey == CTX_RESUME -> resumePositionByTrackId[track.id] ?: 0L
                     else -> 0L
                 }
+                val playList = if (isShuffleAll || isShuffleOffline) contextTracks.shuffled() else contextTracks
+                val startPlayIdx = if (isShuffleAll || isShuffleOffline) 0 else targetIdx
+                val activeTrack = playList[startPlayIdx]
                 withContext(Dispatchers.Main) {
                     this@CarLibrarySessionCallback.controller.playQueue(
-                        tracks = contextTracks,
-                        startIndex = targetIdx,
+                        tracks = playList,
+                        startIndex = startPlayIdx,
                         startPositionMs = effectivePosMs
                     )
                 }
-                val item = buildPlayableTrackItem(track, parsed.contextKey, groupTitle = null, includeUri = true)
+                val item = buildPlayableTrackItem(activeTrack, baseKey, groupTitle = null, includeUri = true)
                 return@launchFuture MediaSession.MediaItemsWithStartPosition(
                     listOf(item),
                     0,
@@ -394,7 +408,19 @@ class CarLibrarySessionCallback(
 
         val allTracks = repository.getAudioTracks(tab = "audio", sort = "added")
             .getOrDefault(emptyList())
+            .map { repository.resolvePlayableTrack(it) }
         contextTrackCache[CTX_ALL] = allTracks
+        if (allTracks.isNotEmpty()) {
+            result.add(
+                buildQuickShuffleItem(
+                    contextKey = CTX_SHUFFLE_ALL,
+                    seedTrackId = allTracks.first().id,
+                    title = context.getString(R.string.car_shuffle_all),
+                    subtitle = context.getString(R.string.car_track_count, allTracks.size),
+                    groupTitle = context.getString(R.string.car_quick_play)
+                )
+            )
+        }
         allTracks.forEach { track ->
             result.add(
                 buildPlayableTrackItem(
@@ -455,14 +481,27 @@ class CarLibrarySessionCallback(
                 )
             )
         }
-        return offlineTracks.map { track ->
-            buildPlayableTrackItem(
-                track = track,
-                contextKey = CTX_OFFLINE,
-                groupTitle = null,
-                includeUri = false
+        val items = mutableListOf<MediaItem>()
+        items.add(
+            buildQuickShuffleItem(
+                contextKey = CTX_SHUFFLE_OFFLINE,
+                seedTrackId = offlineTracks.first().id,
+                title = context.getString(R.string.car_shuffle_offline),
+                subtitle = context.getString(R.string.car_track_count, offlineTracks.size),
+                groupTitle = context.getString(R.string.car_quick_play)
+            )
+        )
+        offlineTracks.forEach { track ->
+            items.add(
+                buildPlayableTrackItem(
+                    track = repository.resolvePlayableTrack(track),
+                    contextKey = CTX_OFFLINE,
+                    groupTitle = context.getString(R.string.car_tab_offline),
+                    includeUri = false
+                )
             )
         }
+        return items
     }
 
     private suspend fun buildLikedChildren(): List<MediaItem> {
@@ -613,17 +652,44 @@ class CarLibrarySessionCallback(
         useGridStyle = true
     )
 
+    private fun buildQuickShuffleItem(
+        contextKey: String,
+        seedTrackId: Int,
+        title: String,
+        subtitle: String,
+        groupTitle: String?
+    ): MediaItem {
+        val extras = Bundle().apply {
+            if (!groupTitle.isNullOrBlank()) {
+                putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, groupTitle)
+            }
+        }
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .setIsBrowsable(false)
+            .setIsPlayable(true)
+            .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+            .setExtras(extras)
+            .build()
+        return MediaItem.Builder()
+            .setMediaId("$PREFIX_TRACK$contextKey:$seedTrackId")
+            .setMediaMetadata(metadata)
+            .build()
+    }
+
     private fun buildPlayableTrackItem(
         track: Track,
         contextKey: String,
         groupTitle: String?,
         includeUri: Boolean
     ): MediaItem {
+        val resolved = repository.resolvePlayableTrack(track)
         val extras = Bundle().apply {
             if (!groupTitle.isNullOrBlank()) {
                 putString(MediaConstants.EXTRAS_KEY_CONTENT_STYLE_GROUP_TITLE, groupTitle)
             }
-            if (track.isOfflineCached) {
+            if (resolved.isOfflineCached) {
                 putLong(
                     MediaConstants.EXTRAS_KEY_DOWNLOAD_STATUS,
                     VALUE_DOWNLOAD_STATUS_DOWNLOADED
@@ -631,10 +697,10 @@ class CarLibrarySessionCallback(
             }
         }
         val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .setArtworkUri(track.artworkModel?.let { Uri.parse(it) })
+            .setTitle(resolved.title)
+            .setArtist(resolved.artist)
+            .setAlbumTitle(resolved.album)
+            .setArtworkUri(resolved.artworkModel?.let { Uri.parse(it) })
             .setIsBrowsable(false)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
@@ -642,11 +708,11 @@ class CarLibrarySessionCallback(
             .build()
 
         return MediaItem.Builder()
-            .setMediaId("$PREFIX_TRACK$contextKey:${track.id}")
+            .setMediaId("$PREFIX_TRACK$contextKey:${resolved.id}")
             .setMediaMetadata(metadata)
             .apply {
                 if (includeUri) {
-                    setUri(track.playbackUri)
+                    setUri(resolved.playbackUri)
                 }
             }
             .build()
@@ -737,6 +803,8 @@ class CarLibrarySessionCallback(
         private const val CTX_ALL = "all"
         private const val CTX_LIKED = "liked"
         private const val CTX_OFFLINE = "offline"
+        private const val CTX_SHUFFLE_ALL = "shuffle_all"
+        private const val CTX_SHUFFLE_OFFLINE = "shuffle_offline"
         private const val CTX_SMART_PREFIX = "smart:"
         private const val CTX_PLAYLIST_PREFIX = "playlist:"
 

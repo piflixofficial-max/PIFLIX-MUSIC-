@@ -155,6 +155,8 @@ class MusicPlayerController(
     private var retriedTrackId: Int? = null
     private var consecutiveAutoErrors = 0
     private var errorRecoveryJob: Job? = null
+    private var transportFadeJob: Job? = null
+    private var isFadingOutToPause: Boolean = false
 
     private val activePlayer: ExoPlayer
         get() = if (activeIsA) deckA else deckB
@@ -182,6 +184,24 @@ class MusicPlayerController(
                     syncRepeatMode(activePlayer, prefs.repeatMode)
                     syncUpcomingPrequeue(activePlayer)
                     _state.value.currentTrack?.let { maybeTopUpVibeQueue(it) }
+                }
+            }
+        }
+
+        scope.launch {
+            repository.offlineMapFlow.collect { offMap ->
+                if (offMap.isEmpty()) return@collect
+                var queueChanged = false
+                _state.update { st ->
+                    val updatedQueue = st.queue.map { tr ->
+                        val resolved = repository.resolvePlayableTrack(tr)
+                        if (resolved !== tr) queueChanged = true
+                        resolved
+                    }
+                    if (queueChanged) st.copy(queue = updatedQueue) else st
+                }
+                if (queueChanged && !isCrossfading) {
+                    syncUpcomingPrequeue(activePlayer)
                 }
             }
         }
@@ -457,10 +477,11 @@ class MusicPlayerController(
         errorRecoveryJob?.cancel()
         consecutiveAutoErrors = 0
         retriedTrackId = null
-        val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
+        val resolvedTracks = tracks.map { repository.resolvePlayableTrack(it) }
+        val safeIdx = startIndex.coerceIn(0, resolvedTracks.lastIndex)
         _state.update {
             it.copy(
-                queue = tracks,
+                queue = resolvedTracks,
                 currentIndex = safeIdx,
                 plannedNextIndex = null,
                 plannedAfterIndex = null,
@@ -469,10 +490,10 @@ class MusicPlayerController(
                 playbackError = null
             )
         }
-        if (_state.value.preferences.shuffleEnabled && tracks.size > 1) {
+        if (_state.value.preferences.shuffleEnabled && resolvedTracks.size > 1) {
             recomputeShufflePlan()
         }
-        loadAndPlayTrackOnActive(tracks[safeIdx], startPositionMs, shouldPlay = true)
+        loadAndPlayTrackOnActive(resolvedTracks[safeIdx], startPositionMs, shouldPlay = true)
     }
 
     fun playTrackSingleOrInContext(track: Track, contextTracks: List<Track> = emptyList()) {
@@ -485,8 +506,9 @@ class MusicPlayerController(
     }
 
     fun playFromPartySync(track: Track, positionMs: Long, shouldPlay: Boolean) {
+        val resolved = repository.resolvePlayableTrack(track)
         val current = _state.value.currentTrack
-        if (current?.id == track.id) {
+        if (current?.id == resolved.id) {
             val drift = kotlin.math.abs(activePlayer.currentPosition - positionMs)
             if (drift > 2500L) {
                 activePlayer.seekTo(positionMs)
@@ -497,11 +519,12 @@ class MusicPlayerController(
                 activePlayer.pause()
             }
         } else {
+            cancelTransportFade(restoreVolume = true)
             cancelCrossfade()
             errorRecoveryJob?.cancel()
             _state.update {
                 it.copy(
-                    queue = listOf(track),
+                    queue = listOf(resolved),
                     currentIndex = 0,
                     plannedNextIndex = null,
                     plannedAfterIndex = null,
@@ -509,23 +532,88 @@ class MusicPlayerController(
                     automixSetActive = false
                 )
             }
-            loadAndPlayTrackOnActive(track, positionMs, shouldPlay = shouldPlay)
+            loadAndPlayTrackOnActive(resolved, positionMs, shouldPlay = shouldPlay)
         }
     }
 
     fun togglePlayPause() {
         val track = _state.value.currentTrack ?: return
         errorRecoveryJob?.cancel()
-        if (activePlayer.isPlaying) {
-            activePlayer.pause()
-            onUserTransportAction?.invoke(track, false, activePlayer.currentPosition)
+        if (activePlayer.isPlaying && !isFadingOutToPause) {
+            pauseWithFade(track)
         } else {
-            activePlayer.play()
-            onUserTransportAction?.invoke(track, true, activePlayer.currentPosition)
+            playWithFade(track)
+        }
+    }
+
+    private fun cancelTransportFade(restoreVolume: Boolean = false) {
+        transportFadeJob?.cancel()
+        transportFadeJob = null
+        isFadingOutToPause = false
+        if (restoreVolume && !isCrossfading) {
+            applyNormalizationVolume(activePlayer, _state.value.currentTrack, _state.value.preferences)
+        }
+    }
+
+    private fun pauseWithFade(track: Track) {
+        transportFadeJob?.cancel()
+        val player = activePlayer
+        val pos = player.currentPosition
+        if (isCrossfading) {
+            isFadingOutToPause = false
+            player.pause()
+            onUserTransportAction?.invoke(track, false, pos)
+            return
+        }
+        val targetVol = computeNormalizedGain(track, _state.value.preferences)
+        val startVol = player.volume.coerceIn(0f, targetVol.coerceAtLeast(0.05f))
+        isFadingOutToPause = true
+        transportFadeJob = scope.launch {
+            val steps = 10
+            val stepMs = 20L
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps
+                val gain = startVol * cos(frac * PI / 2.0).toFloat().coerceIn(0f, 1f)
+                player.volume = gain
+                delay(stepMs)
+            }
+            player.pause()
+            player.volume = targetVol
+            isFadingOutToPause = false
+            transportFadeJob = null
+            onUserTransportAction?.invoke(track, false, player.currentPosition)
+        }
+    }
+
+    private fun playWithFade(track: Track) {
+        transportFadeJob?.cancel()
+        isFadingOutToPause = false
+        val player = activePlayer
+        val targetVol = computeNormalizedGain(track, _state.value.preferences)
+        if (isCrossfading) {
+            player.play()
+            onUserTransportAction?.invoke(track, true, player.currentPosition)
+            return
+        }
+        player.volume = 0f
+        player.play()
+        onUserTransportAction?.invoke(track, true, player.currentPosition)
+        transportFadeJob = scope.launch {
+            val steps = 12
+            val stepMs = 20L
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps
+                val gain = targetVol * sin(frac * PI / 2.0).toFloat().coerceIn(0f, 1f)
+                player.volume = gain
+                delay(stepMs)
+            }
+            player.volume = targetVol
+            transportFadeJob = null
         }
     }
 
     fun seekTo(positionMs: Long) {
+        cancelTransportFade(restoreVolume = true)
         val clamped = positionMs.coerceAtLeast(0L)
         activePlayer.seekTo(clamped)
         _progressState.update { it.copy(positionMs = clamped) }
@@ -537,6 +625,7 @@ class MusicPlayerController(
     fun skipToNext() {
         val st = _state.value
         if (st.queue.isEmpty()) return
+        cancelTransportFade(restoreVolume = true)
         cancelCrossfade()
         errorRecoveryJob?.cancel()
         consecutiveAutoErrors = 0
@@ -553,6 +642,7 @@ class MusicPlayerController(
             seekTo(0L)
             return
         }
+        cancelTransportFade(restoreVolume = true)
         cancelCrossfade()
         consecutiveAutoErrors = 0
         retriedTrackId = null
@@ -569,6 +659,7 @@ class MusicPlayerController(
     fun jumpToQueueIndex(index: Int) {
         val st = _state.value
         if (index !in st.queue.indices) return
+        cancelTransportFade(restoreVolume = true)
         cancelCrossfade()
         errorRecoveryJob?.cancel()
         consecutiveAutoErrors = 0
@@ -577,32 +668,34 @@ class MusicPlayerController(
     }
 
     fun playNextInQueue(track: Track) {
+        val resolved = repository.resolvePlayableTrack(track)
         _state.update { st ->
             if (st.queue.isEmpty() || st.currentIndex < 0) {
-                return@update st.copy(queue = listOf(track), currentIndex = 0)
+                return@update st.copy(queue = listOf(resolved), currentIndex = 0)
             }
             val insertAt = (st.currentIndex + 1).coerceAtMost(st.queue.size)
-            val updated = st.queue.toMutableList().apply { add(insertAt, track) }
+            val updated = st.queue.toMutableList().apply { add(insertAt, resolved) }
             st.copy(queue = updated, plannedNextIndex = insertAt)
         }
         if (_state.value.queue.size == 1 && activePlayer.mediaItemCount == 0) {
-            loadAndPlayTrackOnActive(track, 0L, shouldPlay = true)
+            loadAndPlayTrackOnActive(resolved, 0L, shouldPlay = true)
         } else {
             syncUpcomingPrequeue(activePlayer)
         }
     }
 
     fun addToQueue(track: Track) {
+        val resolved = repository.resolvePlayableTrack(track)
         val wasEmpty = _state.value.queue.isEmpty()
         _state.update { st ->
-            val updated = st.queue + track
+            val updated = st.queue + resolved
             st.copy(
                 queue = updated,
                 currentIndex = if (wasEmpty) 0 else st.currentIndex
             )
         }
         if (wasEmpty) {
-            loadAndPlayTrackOnActive(track, 0L, shouldPlay = true)
+            loadAndPlayTrackOnActive(resolved, 0L, shouldPlay = true)
         } else {
             syncUpcomingPrequeue(activePlayer)
         }
@@ -610,9 +703,10 @@ class MusicPlayerController(
 
     fun appendTracksToQueue(tracks: List<Track>) {
         if (tracks.isEmpty()) return
+        val resolvedList = tracks.map { repository.resolvePlayableTrack(it) }
         _state.update { st ->
             val existingIds = st.queue.map { it.id }.toSet()
-            val fresh = tracks.filter { it.id !in existingIds }
+            val fresh = resolvedList.filter { it.id !in existingIds }
             if (fresh.isEmpty()) st else st.copy(queue = st.queue + fresh)
         }
         syncUpcomingPrequeue(activePlayer)
@@ -766,16 +860,31 @@ class MusicPlayerController(
         }
     }
 
+    private fun resolveBestPlaybackUri(track: Track): String {
+        val playable = repository.resolvePlayableTrack(track)
+        if (playable.isOfflineCached) return playable.playbackUri
+        val precached = repository.downloadManager.getPrecachedFile(playable.id)
+        if (precached != null) return "file://${precached.absolutePath}"
+        return playable.playbackUri
+    }
+
     private fun buildMediaItem(track: Track): MediaItem {
+        val playable = repository.resolvePlayableTrack(track)
+        val uri = if (playable.isOfflineCached) {
+            playable.playbackUri
+        } else {
+            repository.downloadManager.getPrecachedFile(playable.id)?.let { "file://${it.absolutePath}" }
+                ?: playable.playbackUri
+        }
         val metadata = MediaMetadata.Builder()
-            .setTitle(track.title)
-            .setArtist(track.artist)
-            .setAlbumTitle(track.album)
-            .setArtworkUri(track.artworkModel?.let { Uri.parse(it) })
+            .setTitle(playable.title)
+            .setArtist(playable.artist)
+            .setAlbumTitle(playable.album)
+            .setArtworkUri(playable.artworkModel?.let { Uri.parse(it) })
             .build()
         return MediaItem.Builder()
-            .setMediaId(track.id.toString())
-            .setUri(track.playbackUri)
+            .setMediaId(playable.id.toString())
+            .setUri(uri)
             .setMediaMetadata(metadata)
             .build()
     }
@@ -808,8 +917,11 @@ class MusicPlayerController(
             return
         }
 
+        // Smart background pre-cache of the next track (respects user toggle + Wi-Fi-only guard)
+        repository.downloadManager.precacheNextTrack(nextTrack)
+
         val targetId = nextTrack.id.toString()
-        val targetUri = nextTrack.playbackUri
+        val targetUri = resolveBestPlaybackUri(nextTrack)
         val existingNextIdx = curIdx + 1
         if (existingNextIdx < itemCount) {
             val existing = player.getMediaItemAt(existingNextIdx)
@@ -1038,7 +1150,7 @@ class MusicPlayerController(
                     if (st.sleepRemainingMs != rem) {
                         _state.update { it.copy(sleepRemainingMs = rem) }
                     }
-                    if (rem <= 30000L && activePlayer.isPlaying) {
+                    if (rem <= 30000L && activePlayer.isPlaying && transportFadeJob?.isActive != true) {
                         val progress = (rem / 30000f).coerceIn(0f, 1f)
                         val fade = cos(((1f - progress) * PI / 2.0)).toFloat().coerceIn(0.05f, 1f)
                         activePlayer.volume = computeNormalizedGain(track, st.preferences) * fade

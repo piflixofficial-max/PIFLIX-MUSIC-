@@ -26,7 +26,8 @@ class AppContainer(context: Context) {
             okHttpClient = networkModule.okHttpClient,
             api = networkModule.api,
             dao = database.offlineTrackDao(),
-            moshi = networkModule.moshi
+            moshi = networkModule.moshi,
+            settingsDataStore = settingsDataStore
         )
     }
     val repository: PiFlixRepository by lazy {

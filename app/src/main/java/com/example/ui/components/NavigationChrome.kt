@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.HorizontalDivider
@@ -928,6 +929,7 @@ fun PushOverDrawerContainer(
     onSelectPlaylists: () -> Unit,
     onSelectStats: () -> Unit,
     onSelectParty: () -> Unit,
+    onSelectSettings: () -> Unit = {},
     onToggleTheme: () -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit,
@@ -1042,6 +1044,9 @@ fun PushOverDrawerContainer(
                     }
                     DrawerRowItem(Icons.Default.Groups, stringResource(R.string.module_party), "drawer_party") {
                         onSelectParty(); onClose()
+                    }
+                    DrawerRowItem(Icons.Default.Settings, stringResource(R.string.module_settings), "drawer_settings") {
+                        onSelectSettings(); onClose()
                     }
                 }
 

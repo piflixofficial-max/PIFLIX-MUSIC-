@@ -29,6 +29,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -77,6 +78,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,14 +95,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlinx.coroutines.launch
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -147,7 +150,7 @@ fun Modifier.tactileClickable(
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 560f),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
         label = "tactileScale"
     )
     this
@@ -171,74 +174,14 @@ fun Modifier.fadingHorizontalEdges(
     listState: LazyListState,
     edgeWidth: Dp = 20.dp
 ): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
-        val fadePx = edgeWidth.toPx().coerceAtMost(size.width * 0.25f)
-        if (fadePx <= 0f) return@drawWithContent
-        if (listState.canScrollBackward) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startX = 0f,
-                    endX = fadePx
-                ),
-                topLeft = Offset.Zero,
-                size = Size(fadePx, size.height),
-                blendMode = BlendMode.DstIn
-            )
-        }
-        if (listState.canScrollForward) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startX = size.width - fadePx,
-                    endX = size.width
-                ),
-                topLeft = Offset(size.width - fadePx, 0f),
-                size = Size(fadePx, size.height),
-                blendMode = BlendMode.DstIn
-            )
-        }
-    }
 
 /**
- * Smoothly fades the left/right edges of a horizontally scrollable Row when scrollable.
+ * Horizontal edge modifier kept as a clean flat no-op (no gradient fades).
  */
 fun Modifier.fadingHorizontalEdges(
     scrollState: ScrollState,
     edgeWidth: Dp = 18.dp
 ): Modifier = this
-    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-    .drawWithContent {
-        drawContent()
-        val fadePx = edgeWidth.toPx().coerceAtMost(size.width * 0.25f)
-        if (fadePx <= 0f) return@drawWithContent
-        if (scrollState.canScrollBackward) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Transparent, Color.Black),
-                    startX = 0f,
-                    endX = fadePx
-                ),
-                topLeft = Offset.Zero,
-                size = Size(fadePx, size.height),
-                blendMode = BlendMode.DstIn
-            )
-        }
-        if (scrollState.canScrollForward) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(Color.Black, Color.Transparent),
-                    startX = size.width - fadePx,
-                    endX = size.width
-                ),
-                topLeft = Offset(size.width - fadePx, 0f),
-                size = Size(fadePx, size.height),
-                blendMode = BlendMode.DstIn
-            )
-        }
-    }
 
 /**
  * Crossfades stateful icons (Play/Pause, Favorite/Unfavorite) with scale and subtle motion blur.
@@ -286,26 +229,17 @@ fun <T> BlurredIconSwap(
 fun rememberShimmerBrush(): Brush {
     val colors = PiFlixTheme.colors
     val base = colors.cardElevated
-    val highlight = if (colors.isDark) {
-        Color.White.copy(alpha = 0.10f)
-    } else {
-        Color.White.copy(alpha = 0.65f)
-    }
     val transition = rememberInfiniteTransition(label = "skeletonShimmer")
-    val shift by transition.animateFloat(
-        initialValue = -0.4f,
-        targetValue = 1.4f,
+    val pulseAlpha by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1150, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(850, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
         ),
-        label = "shimmerShift"
+        label = "shimmerPulse"
     )
-    return Brush.linearGradient(
-        colors = listOf(base, highlight, base),
-        start = Offset(shift * 600f - 180f, 0f),
-        end = Offset(shift * 600f + 180f, 220f)
-    )
+    return SolidColor(base.copy(alpha = pulseAlpha))
 }
 
 @Composable
@@ -445,17 +379,17 @@ fun AnimatedEntranceItem(
 ) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        if (index > 0) delay((index.coerceAtMost(3) * 18L))
+        if (index > 0) delay((index.coerceAtMost(2) * 10L))
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
         )
     }
     Box(
         modifier = modifier.graphicsLayer {
             val p = progress.value
             alpha = p
-            translationY = (1f - p) * 14f
+            translationY = (1f - p) * 8f
         }
     ) {
         content()
@@ -649,13 +583,7 @@ fun PiFlixThemeSwitch(
                         .shadow(4.dp, CircleShape)
                         .clip(CircleShape)
                         .background(
-                            Brush.linearGradient(
-                                colors = if (isDark) {
-                                    listOf(colors.accentCopperBright, colors.accentCopper)
-                                } else {
-                                    listOf(colors.accentCrimson, colors.accentCopper)
-                                }
-                            )
+                            if (isDark) colors.accentCopperBright else colors.accentCrimson
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
                 )
@@ -714,21 +642,6 @@ fun PiFlixIntroSplash(
                 PiFlixWordmark(
                     height = 68.dp,
                     tint = colors.splashLogo
-                )
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    colors.splashBg.copy(alpha = 0.42f),
-                                    Color.Transparent
-                                ),
-                                start = Offset(shimmerX * 420f - 80f, 0f),
-                                end = Offset(shimmerX * 420f + 80f, 180f)
-                            )
-                        )
                 )
             }
 
@@ -813,7 +726,8 @@ fun TrackArtwork(
             val request = remember(model, context) {
                 ImageRequest.Builder(context)
                     .data(model)
-                    .crossfade(220)
+                    .size(360)
+                    .crossfade(false)
                     .build()
             }
             AsyncImage(
@@ -855,7 +769,8 @@ fun CollageArtwork(
             val request = remember(posters.first(), context) {
                 ImageRequest.Builder(context)
                     .data(posters.first())
-                    .crossfade(220)
+                    .size(360)
+                    .crossfade(false)
                     .build()
             }
             AsyncImage(
@@ -870,7 +785,7 @@ fun CollageArtwork(
                 Row(modifier = Modifier.weight(1f)) {
                     AsyncImage(
                         model = remember(posters[0], context) {
-                            ImageRequest.Builder(context).data(posters[0]).crossfade(220).build()
+                            ImageRequest.Builder(context).data(posters[0]).size(200).crossfade(false).build()
                         },
                         imageLoader = imageLoader,
                         contentDescription = null,
@@ -879,7 +794,7 @@ fun CollageArtwork(
                     )
                     AsyncImage(
                         model = remember(posters[1], context) {
-                            ImageRequest.Builder(context).data(posters[1]).crossfade(220).build()
+                            ImageRequest.Builder(context).data(posters[1]).size(200).crossfade(false).build()
                         },
                         imageLoader = imageLoader,
                         contentDescription = null,
@@ -890,7 +805,7 @@ fun CollageArtwork(
                 Row(modifier = Modifier.weight(1f)) {
                     AsyncImage(
                         model = remember(posters[2], context) {
-                            ImageRequest.Builder(context).data(posters[2]).crossfade(220).build()
+                            ImageRequest.Builder(context).data(posters[2]).size(200).crossfade(false).build()
                         },
                         imageLoader = imageLoader,
                         contentDescription = null,
@@ -899,7 +814,7 @@ fun CollageArtwork(
                     )
                     AsyncImage(
                         model = remember(posters[3], context) {
-                            ImageRequest.Builder(context).data(posters[3]).crossfade(220).build()
+                            ImageRequest.Builder(context).data(posters[3]).size(200).crossfade(false).build()
                         },
                         imageLoader = imageLoader,
                         contentDescription = null,
@@ -922,131 +837,259 @@ fun TrackRowItem(
     imageLoader: ImageLoader,
     onClick: () -> Unit,
     onMoreClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSwipePlayNext: (() -> Unit)? = null,
+    onSwipeAddToQueue: (() -> Unit)? = null
 ) {
     val colors = PiFlixTheme.colors
     val titleColor = colors.textPrimary
     val artistColor = if (isPlayingCurrent) colors.accentCrimson else colors.textMuted
 
-    ClayPanel(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("track_row_${track.id}")
-            .tactileClickable(pressedScale = 0.985f, onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        elevated = isPlayingCurrent,
-        accentLeftBar = isPlayingCurrent,
-        accentBarColor = colors.accentCrimson
-    ) {
-        Row(
-            modifier = Modifier
+    val rowCard: @Composable (Modifier) -> Unit = { cardModifier ->
+        ClayPanel(
+            modifier = cardModifier
                 .fillMaxWidth()
-                .background(
-                    if (isPlayingCurrent) colors.cardElevated else Color.Transparent
-                )
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .testTag("track_row_${track.id}")
+                .tactileClickable(pressedScale = 0.985f, onClick = onClick),
+            shape = RoundedCornerShape(20.dp),
+            elevated = isPlayingCurrent,
+            accentLeftBar = isPlayingCurrent,
+            accentBarColor = colors.accentCrimson
         ) {
-            Box(
-                modifier = Modifier.width(26.dp),
-                contentAlignment = Alignment.CenterStart
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        if (isPlayingCurrent) colors.cardElevated else Color.Transparent
+                    )
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (isPlayingCurrent) {
-                    AnimatedEqualizerBars(color = colors.accentCrimson)
-                } else {
+                Box(
+                    modifier = Modifier.width(26.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (isPlayingCurrent) {
+                        AnimatedEqualizerBars(color = colors.accentCrimson)
+                    } else {
+                        Text(
+                            text = String.format(Locale.US, "%02d", index + 1),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = MonoFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = colors.textMuted
+                        )
+                    }
+                }
+                TrackArtwork(
+                    model = track.artworkModel,
+                    imageLoader = imageLoader,
+                    contentDescription = track.title,
+                    modifier = Modifier.size(48.dp),
+                    cornerRadius = 10.dp
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = String.format(Locale.US, "%02d", index + 1),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = MonoFontFamily,
-                            fontWeight = FontWeight.SemiBold
+                        text = track.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
                         ),
-                        color = colors.textMuted
+                        color = titleColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = track.artist,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                            color = artistColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (track.durationSec > 0.0) {
+                            Text(
+                                text = " · ${formatDuration(track.durationSec)}",
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                                color = colors.textDim,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(6.dp))
+                if (isFavorite) {
+                    Icon(
+                        imageVector = Icons.Default.Favorite,
+                        contentDescription = null,
+                        tint = colors.accentCrimson,
+                        modifier = Modifier.padding(end = 4.dp).size(15.dp)
                     )
                 }
-            }
-            TrackArtwork(
-                model = track.artworkModel,
-                imageLoader = imageLoader,
-                contentDescription = track.title,
-                modifier = Modifier.size(48.dp),
-                cornerRadius = 10.dp
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = titleColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = track.artist,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                        color = artistColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                if (downloadProgress != null && !downloadProgress.isCompleted && !downloadProgress.isFailed) {
+                    CircularProgressIndicator(
+                        progress = { downloadProgress.progress },
+                        modifier = Modifier.padding(end = 4.dp).size(17.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.accentGreen
                     )
-                    if (track.durationSec > 0.0) {
-                        Text(
-                            text = " · ${formatDuration(track.durationSec)}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-                            color = colors.textDim,
-                            maxLines = 1
+                } else if (track.isOfflineCached) {
+                    Icon(
+                        imageVector = Icons.Default.CheckCircle,
+                        contentDescription = "Saved offline",
+                        tint = colors.accentGreen,
+                        modifier = Modifier.padding(end = 4.dp).size(15.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .testTag("track_more_${track.id}")
+                        .tactileClickable(pressedScale = 0.92f, onClick = onMoreClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ClayInsetBox(shape = RoundedCornerShape(10.dp)) {
+                        Icon(
+                            imageVector = Icons.Default.MoreHoriz,
+                            contentDescription = stringResource(R.string.track_options_cd),
+                            tint = colors.textMuted,
+                            modifier = Modifier
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .size(18.dp)
                         )
                     }
                 }
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            if (isFavorite) {
-                Icon(
-                    imageVector = Icons.Default.Favorite,
-                    contentDescription = null,
-                    tint = colors.accentCrimson,
-                    modifier = Modifier.padding(end = 4.dp).size(15.dp)
-                )
-            }
-            if (downloadProgress != null && !downloadProgress.isCompleted && !downloadProgress.isFailed) {
-                CircularProgressIndicator(
-                    progress = { downloadProgress.progress },
-                    modifier = Modifier.padding(end = 4.dp).size(17.dp),
-                    strokeWidth = 2.dp,
-                    color = colors.accentGreen
-                )
-            } else if (track.isOfflineCached) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Saved offline",
-                    tint = colors.accentGreen,
-                    modifier = Modifier.padding(end = 4.dp).size(15.dp)
-                )
-            }
+        }
+    }
+
+    if (onSwipePlayNext == null && onSwipeAddToQueue == null) {
+        rowCard(modifier)
+        return
+    }
+
+    val scope = rememberCoroutineScope()
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val offsetX = remember(track.id) { Animatable(0f) }
+    val thresholdPx = with(density) { 74.dp.toPx() }
+    val maxDragPx = with(density) { 128.dp.toPx() }
+    var crossedThreshold by remember(track.id) { mutableStateOf(false) }
+
+    val swipingRight = offsetX.value > 2f
+    val swipingLeft = offsetX.value < -2f
+    val progress = (kotlin.math.abs(offsetX.value) / thresholdPx).coerceIn(0f, 1f)
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (swipingRight || swipingLeft) {
             Box(
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .testTag("track_more_${track.id}")
-                    .tactileClickable(pressedScale = 0.92f, onClick = onMoreClick),
-                contentAlignment = Alignment.Center
-            ) {
-                ClayInsetBox(shape = RoundedCornerShape(10.dp)) {
-                    Icon(
-                        imageVector = Icons.Default.MoreHoriz,
-                        contentDescription = stringResource(R.string.track_options_cd),
-                        tint = colors.textMuted,
-                        modifier = Modifier
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
-                            .size(18.dp)
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        when {
+                            swipingRight -> colors.accentCrimson.copy(alpha = 0.25f + 0.70f * progress)
+                            else -> colors.accentGreen.copy(alpha = 0.25f + 0.70f * progress)
+                        }
                     )
+                    .padding(horizontal = 18.dp),
+                contentAlignment = if (swipingRight) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.graphicsLayer {
+                        val s = 0.85f + 0.15f * progress
+                        scaleX = s
+                        scaleY = s
+                        alpha = (0.4f + 0.6f * progress)
+                    }
+                ) {
+                    if (swipingRight) {
+                        Icon(
+                            imageVector = Icons.Default.PlaylistPlay,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.swipe_play_next),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.swipe_add_queue),
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
             }
         }
+
+        rowCard(
+            Modifier
+                .graphicsLayer { translationX = offsetX.value }
+                .pointerInput(track.id, onSwipePlayNext, onSwipeAddToQueue) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { crossedThreshold = false },
+                        onDragEnd = {
+                            val current = offsetX.value
+                            scope.launch {
+                                when {
+                                    current >= thresholdPx && onSwipePlayNext != null -> onSwipePlayNext()
+                                    current <= -thresholdPx && onSwipeAddToQueue != null -> onSwipeAddToQueue()
+                                }
+                                offsetX.animateTo(
+                                    0f,
+                                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 520f)
+                                )
+                            }
+                            crossedThreshold = false
+                        },
+                        onDragCancel = {
+                            crossedThreshold = false
+                            scope.launch {
+                                offsetX.animateTo(
+                                    0f,
+                                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 520f)
+                                )
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            val candidate = offsetX.value + dragAmount
+                            val allowedMin = if (onSwipeAddToQueue != null) -maxDragPx else 0f
+                            val allowedMax = if (onSwipePlayNext != null) maxDragPx else 0f
+                            val clamped = candidate.coerceIn(allowedMin, allowedMax)
+                            if (clamped != offsetX.value) {
+                                change.consume()
+                                val nowCrossed = kotlin.math.abs(clamped) >= thresholdPx
+                                if (nowCrossed && !crossedThreshold) {
+                                    haptic.performHapticFeedback(
+                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove
+                                    )
+                                }
+                                crossedThreshold = nowCrossed
+                                scope.launch { offsetX.snapTo(clamped) }
+                            }
+                        }
+                    )
+                }
+        )
     }
 }
 
