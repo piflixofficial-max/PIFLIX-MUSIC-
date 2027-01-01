@@ -2,8 +2,8 @@ package com.example.player
 
 import android.content.Context
 import android.net.Uri
-import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Immutable
 import androidx.media3.common.AudioAttributes
@@ -14,13 +14,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.example.data.local.PlayerPreferences
 import com.example.data.local.RepeatModePref
 import com.example.data.local.SettingsDataStore
-import com.example.data.remote.PiFlixConfig
 import com.example.data.repository.PiFlixRepository
 import com.example.domain.model.Track
 import kotlinx.coroutines.CoroutineScope
@@ -118,6 +118,11 @@ class MusicPlayerController(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val equalizerController = EqualizerController()
+    private val powerManager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    private val mediaAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build()
 
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
@@ -134,6 +139,8 @@ class MusicPlayerController(
 
     private var isCrossfading = false
     private var crossfadeJob: Job? = null
+    private var crossfadeNextIndex: Int = -1
+    private var crossfadeNextTrack: Track? = null
     private var fadeStartMs = 0L
     private var fadeDurationMs = 8000L
     private var lastSavedTickSec = -10L
@@ -141,6 +148,13 @@ class MusicPlayerController(
     private var sleepEndAtMs: Long? = null
     private var externalPartyMode = false
     private var onUserTransportAction: ((Track, Boolean, Long) -> Unit)? = null
+
+    private var isFetchingVibeTopUp = false
+    private var lastVibeSeedTrackId: Int? = null
+    private var lastVibeFetchAtMs = 0L
+    private var retriedTrackId: Int? = null
+    private var consecutiveAutoErrors = 0
+    private var errorRecoveryJob: Job? = null
 
     private val activePlayer: ExoPlayer
         get() = if (activeIsA) deckA else deckB
@@ -155,6 +169,7 @@ class MusicPlayerController(
 
         scope.launch {
             repository.preferencesFlow.collect { prefs ->
+                val prevPrefs = _state.value.preferences
                 _state.update { it.copy(preferences = prefs) }
                 equalizerController.applyGains(prefs.eqBassDb, prefs.eqMidDb, prefs.eqTrebleDb)
                 if (!isCrossfading) {
@@ -163,29 +178,52 @@ class MusicPlayerController(
                 if (prefs.shuffleEnabled && _state.value.queue.size > 1 && _state.value.plannedNextIndex == null) {
                     recomputeShufflePlan()
                 }
+                if (prevPrefs.repeatMode != prefs.repeatMode || prevPrefs.shuffleEnabled != prefs.shuffleEnabled) {
+                    syncRepeatMode(activePlayer, prefs.repeatMode)
+                    syncUpcomingPrequeue(activePlayer)
+                    _state.value.currentTrack?.let { maybeTopUpVibeQueue(it) }
+                }
             }
         }
 
         startTickerLoop()
     }
 
+    private fun isScreenInteractive(): Boolean {
+        return runCatching { powerManager?.isInteractive ?: true }.getOrDefault(true)
+    }
+
     private fun buildDeck(isPrimaryListener: Boolean): ExoPlayer {
         val okHttpFactory = OkHttpDataSource.Factory(okHttpClient)
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
-        val audioAttrs = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-            .build()
 
         return ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
-            .setAudioAttributes(audioAttrs, isPrimaryListener)
+            .setAudioAttributes(mediaAudioAttributes, isPrimaryListener)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
             .setHandleAudioBecomingNoisy(true)
             .setLooper(Looper.getMainLooper())
             .build()
             .apply {
                 addListener(createDeckListener(this))
             }
+    }
+
+    private fun transferAudioFocusTo(incoming: ExoPlayer, outgoing: ExoPlayer) {
+        if (incoming === outgoing) return
+        outgoing.setAudioAttributes(mediaAudioAttributes, false)
+        incoming.setAudioAttributes(mediaAudioAttributes, true)
+    }
+
+    private fun syncRepeatMode(player: ExoPlayer, mode: RepeatModePref) {
+        val target = if (mode == RepeatModePref.ONE && sleepEndAtMs != -1L && !externalPartyMode) {
+            Player.REPEAT_MODE_ONE
+        } else {
+            Player.REPEAT_MODE_OFF
+        }
+        if (player.repeatMode != target) {
+            player.repeatMode = target
+        }
     }
 
     private fun createDeckListener(player: ExoPlayer): Player.Listener = object : Player.Listener {
@@ -198,20 +236,47 @@ class MusicPlayerController(
             }
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (player !== activePlayer) return
+            if (isCrossfading) return
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                handleRepeatOneTransition(player)
+                return
+            }
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || mediaItem == null) return
+            handleAutoTransition(player, mediaItem)
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
             if (player !== activePlayer) return
             when (playbackState) {
                 Player.STATE_BUFFERING -> _state.update { it.copy(isBuffering = true) }
                 Player.STATE_READY -> {
                     val dur = player.duration.takeIf { it > 0 } ?: 0L
+                    consecutiveAutoErrors = 0
+                    retriedTrackId = null
                     _progressState.update { it.copy(durationMs = dur) }
                     _state.update { it.copy(isBuffering = false, durationMs = dur, playbackError = null) }
                     equalizerController.attachToSession(player.audioSessionId)
                     applyNormalizationVolume(player, _state.value.currentTrack, _state.value.preferences)
+                    syncUpcomingPrequeue(player)
                 }
                 Player.STATE_ENDED -> {
                     _state.update { it.copy(isBuffering = false) }
-                    if (!isCrossfading) {
+                    if (isCrossfading) {
+                        val nextIdx = crossfadeNextIndex
+                        val nextTrack = crossfadeNextTrack
+                        if (nextTrack != null && nextIdx >= 0 &&
+                            idlePlayer.playbackState != Player.STATE_IDLE &&
+                            idlePlayer.mediaItemCount > 0 &&
+                            (isScreenInteractive() || idlePlayer.isPlaying)
+                        ) {
+                            completeCrossfadeSwap(nextIdx, nextTrack)
+                        } else {
+                            cancelCrossfade()
+                            handleTrackEndedNaturally()
+                        }
+                    } else {
                         handleTrackEndedNaturally()
                     }
                 }
@@ -220,23 +285,152 @@ class MusicPlayerController(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            if (player === activePlayer) {
-                val httpErr = error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException
-                val message = when {
-                    httpErr?.responseCode == 404 -> "Track unavailable on server (404)"
-                    httpErr?.responseCode == 401 -> "Session expired — please sign in again"
-                    httpErr != null -> "Stream error (${httpErr.responseCode})"
-                    else -> "Playback failed: ${error.errorCodeName}"
+            if (player !== activePlayer) return
+            val httpErr = error.cause as? HttpDataSource.InvalidResponseCodeException
+            val code = httpErr?.responseCode
+            val message = when {
+                code == 404 -> "Track unavailable on server (404)"
+                code == 401 -> "Session expired — please sign in again"
+                httpErr != null -> "Stream error ($code)"
+                else -> "Playback failed: ${error.errorCodeName}"
+            }
+
+            val st = _state.value
+            val currentTrack = st.currentTrack
+            val shouldRecover = player.playWhenReady &&
+                !externalPartyMode &&
+                code != 401 &&
+                currentTrack != null
+
+            if (shouldRecover && code != 404 && retriedTrackId != currentTrack.id) {
+                retriedTrackId = currentTrack.id
+                val resumePos = player.currentPosition.coerceAtLeast(0L)
+                errorRecoveryJob?.cancel()
+                errorRecoveryJob = scope.launch {
+                    delay(1500L)
+                    if (_state.value.currentTrack?.id == currentTrack.id && activePlayer.playWhenReady) {
+                        loadAndPlayTrackOnActive(currentTrack, resumePos, shouldPlay = true)
+                    }
                 }
-                _state.update {
-                    it.copy(
-                        isBuffering = false,
-                        isPlaying = false,
-                        playbackError = message
-                    )
+                return
+            }
+
+            val nextIdx = resolveNextIndex(st, manual = false)
+            if (shouldRecover && nextIdx != null && nextIdx != st.currentIndex && consecutiveAutoErrors < 3) {
+                consecutiveAutoErrors++
+                _state.update { it.copy(isBuffering = true, playbackError = message) }
+                errorRecoveryJob?.cancel()
+                errorRecoveryJob = scope.launch {
+                    delay(600L)
+                    if (_state.value.currentTrack?.id == currentTrack.id && activePlayer.playWhenReady) {
+                        advanceToIndex(nextIdx, autoPlay = true)
+                    }
                 }
+                return
+            }
+
+            _state.update {
+                it.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    playbackError = message
+                )
             }
         }
+    }
+
+    private fun handleRepeatOneTransition(player: ExoPlayer) {
+        val st = _state.value
+        val track = st.currentTrack ?: return
+        val durMs = _progressState.value.durationMs.takeIf { it > 0L } ?: st.durationMs
+        scope.launch {
+            repository.savePlayback(
+                track.id,
+                positionSec = 0.0,
+                durationSec = (durMs / 1000.0).coerceAtLeast(track.durationSec),
+                finished = true
+            )
+        }
+        lastSavedTickSec = -10L
+        playRecordedForTrackId = null
+        _progressState.value = PlaybackProgress(positionMs = 0L, durationMs = durMs)
+        _state.update { it.copy(positionMs = 0L, isPlaying = player.playWhenReady) }
+    }
+
+    private fun handleAutoTransition(player: ExoPlayer, mediaItem: MediaItem) {
+        val st = _state.value
+        val transitionedId = mediaItem.mediaId.toIntOrNull()
+        val plannedNext = st.resolvedNextIndex
+        val newIndex = when {
+            plannedNext != null && st.queue.getOrNull(plannedNext)?.id == transitionedId -> plannedNext
+            transitionedId != null -> st.queue.indexOfFirst { it.id == transitionedId }.takeIf { it >= 0 }
+            else -> plannedNext
+        } ?: return
+
+        val nextTrack = st.queue.getOrNull(newIndex) ?: return
+        val finishedTrack = st.currentTrack
+        val finishedDurMs = _progressState.value.durationMs.takeIf { it > 0L } ?: st.durationMs
+
+        if (finishedTrack != null) {
+            scope.launch {
+                repository.savePlayback(
+                    finishedTrack.id,
+                    positionSec = 0.0,
+                    durationSec = (finishedDurMs / 1000.0).coerceAtLeast(finishedTrack.durationSec),
+                    finished = true
+                )
+            }
+        }
+
+        if (sleepEndAtMs == -1L) {
+            setSleepTimer(SleepTimerOption.OFF)
+            player.pause()
+            player.seekTo(0L)
+            _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+            return
+        }
+
+        consecutiveAutoErrors = 0
+        retriedTrackId = null
+        lastSavedTickSec = -10L
+        playRecordedForTrackId = null
+
+        val nextPlanned = if (st.preferences.shuffleEnabled && st.queue.size > 1) {
+            st.plannedAfterIndex?.takeIf { it != newIndex && it in st.queue.indices }
+                ?: pickRandomIndex(st.queue.size, exclude = setOf(newIndex))
+        } else null
+        val afterPlanned = if (st.preferences.shuffleEnabled && st.queue.size > 2 && nextPlanned != null) {
+            pickRandomIndex(st.queue.size, exclude = setOf(newIndex, nextPlanned))
+        } else null
+
+        val nextDur = player.duration.takeIf { it > 0L }
+            ?: (nextTrack.durationSec * 1000).toLong().coerceAtLeast(0L)
+        val curPos = player.currentPosition.coerceAtLeast(0L)
+
+        _progressState.value = PlaybackProgress(positionMs = curPos, durationMs = nextDur)
+        _state.update {
+            it.copy(
+                currentIndex = newIndex,
+                plannedNextIndex = nextPlanned,
+                plannedAfterIndex = afterPlanned,
+                positionMs = curPos,
+                durationMs = nextDur,
+                isPlaying = player.playWhenReady,
+                playbackError = null
+            )
+        }
+
+        val curItemIdx = player.currentMediaItemIndex
+        if (curItemIdx > 0) {
+            player.removeMediaItems(0, curItemIdx)
+        }
+        syncRepeatMode(player, _state.value.preferences.repeatMode)
+        syncUpcomingPrequeue(player)
+        applyNormalizationVolume(player, nextTrack, _state.value.preferences)
+        equalizerController.attachToSession(player.audioSessionId)
+        onUserTransportAction?.invoke(nextTrack, player.playWhenReady, curPos)
+        enrichTrackTelemetry(nextTrack)
+        maybeTopUpVibeQueue(nextTrack)
     }
 
     fun setPartyCallbacks(
@@ -245,6 +439,8 @@ class MusicPlayerController(
     ) {
         externalPartyMode = isPartyMember
         onUserTransportAction = onTransport
+        syncRepeatMode(activePlayer, _state.value.preferences.repeatMode)
+        syncUpcomingPrequeue(activePlayer)
     }
 
     fun getPlaybackPlayer(): ExoPlayer = activePlayer
@@ -258,6 +454,9 @@ class MusicPlayerController(
     ) {
         if (tracks.isEmpty()) return
         cancelCrossfade()
+        errorRecoveryJob?.cancel()
+        consecutiveAutoErrors = 0
+        retriedTrackId = null
         val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
         _state.update {
             it.copy(
@@ -299,6 +498,7 @@ class MusicPlayerController(
             }
         } else {
             cancelCrossfade()
+            errorRecoveryJob?.cancel()
             _state.update {
                 it.copy(
                     queue = listOf(track),
@@ -315,6 +515,7 @@ class MusicPlayerController(
 
     fun togglePlayPause() {
         val track = _state.value.currentTrack ?: return
+        errorRecoveryJob?.cancel()
         if (activePlayer.isPlaying) {
             activePlayer.pause()
             onUserTransportAction?.invoke(track, false, activePlayer.currentPosition)
@@ -337,6 +538,9 @@ class MusicPlayerController(
         val st = _state.value
         if (st.queue.isEmpty()) return
         cancelCrossfade()
+        errorRecoveryJob?.cancel()
+        consecutiveAutoErrors = 0
+        retriedTrackId = null
         val nextIdx = resolveNextIndex(st, manual = true) ?: return
         advanceToIndex(nextIdx, autoPlay = true)
     }
@@ -344,11 +548,14 @@ class MusicPlayerController(
     fun skipToPrevious() {
         val st = _state.value
         if (st.queue.isEmpty()) return
+        errorRecoveryJob?.cancel()
         if (activePlayer.currentPosition > 3500L) {
             seekTo(0L)
             return
         }
         cancelCrossfade()
+        consecutiveAutoErrors = 0
+        retriedTrackId = null
         val prevIdx = if (st.currentIndex > 0) {
             st.currentIndex - 1
         } else if (st.preferences.repeatMode == RepeatModePref.ALL) {
@@ -363,6 +570,9 @@ class MusicPlayerController(
         val st = _state.value
         if (index !in st.queue.indices) return
         cancelCrossfade()
+        errorRecoveryJob?.cancel()
+        consecutiveAutoErrors = 0
+        retriedTrackId = null
         advanceToIndex(index, autoPlay = true)
     }
 
@@ -377,6 +587,8 @@ class MusicPlayerController(
         }
         if (_state.value.queue.size == 1 && activePlayer.mediaItemCount == 0) {
             loadAndPlayTrackOnActive(track, 0L, shouldPlay = true)
+        } else {
+            syncUpcomingPrequeue(activePlayer)
         }
     }
 
@@ -391,6 +603,8 @@ class MusicPlayerController(
         }
         if (wasEmpty) {
             loadAndPlayTrackOnActive(track, 0L, shouldPlay = true)
+        } else {
+            syncUpcomingPrequeue(activePlayer)
         }
     }
 
@@ -399,8 +613,9 @@ class MusicPlayerController(
         _state.update { st ->
             val existingIds = st.queue.map { it.id }.toSet()
             val fresh = tracks.filter { it.id !in existingIds }
-            st.copy(queue = st.queue + fresh)
+            if (fresh.isEmpty()) st else st.copy(queue = st.queue + fresh)
         }
+        syncUpcomingPrequeue(activePlayer)
     }
 
     fun moveQueueItem(fromIndex: Int, toIndex: Int) {
@@ -419,6 +634,7 @@ class MusicPlayerController(
             }
             st.copy(queue = mutable, currentIndex = newCurrent, plannedNextIndex = null, plannedAfterIndex = null)
         }
+        syncUpcomingPrequeue(activePlayer)
     }
 
     fun removeFromQueue(index: Int) {
@@ -429,6 +645,7 @@ class MusicPlayerController(
             val newCurr = if (index < state.currentIndex) state.currentIndex - 1 else state.currentIndex
             state.copy(queue = mutable, currentIndex = newCurr, plannedNextIndex = null, plannedAfterIndex = null)
         }
+        syncUpcomingPrequeue(activePlayer)
     }
 
     fun clearUpcomingQueue() {
@@ -436,17 +653,22 @@ class MusicPlayerController(
             val current = st.currentTrack ?: return@update st.copy(queue = emptyList(), currentIndex = -1)
             st.copy(queue = listOf(current), currentIndex = 0, plannedNextIndex = null, plannedAfterIndex = null)
         }
+        syncUpcomingPrequeue(activePlayer)
     }
 
     fun toggleShuffle() {
         val next = !_state.value.preferences.shuffleEnabled
         scope.launch { settingsDataStore.setShuffleEnabled(next) }
         _state.update { st ->
-            val updated = st.copy(preferences = st.preferences.copy(shuffleEnabled = next))
-            updated
+            st.copy(preferences = st.preferences.copy(shuffleEnabled = next))
         }
-        if (next) recomputeShufflePlan()
-        else _state.update { it.copy(plannedNextIndex = null, plannedAfterIndex = null) }
+        if (next) {
+            recomputeShufflePlan()
+        } else {
+            _state.update { it.copy(plannedNextIndex = null, plannedAfterIndex = null) }
+            _state.value.currentTrack?.let { maybeTopUpVibeQueue(it) }
+        }
+        syncUpcomingPrequeue(activePlayer)
     }
 
     fun cycleRepeatMode() {
@@ -458,6 +680,11 @@ class MusicPlayerController(
         }
         scope.launch { settingsDataStore.setRepeatMode(next) }
         _state.update { it.copy(preferences = it.preferences.copy(repeatMode = next)) }
+        syncRepeatMode(activePlayer, next)
+        syncUpcomingPrequeue(activePlayer)
+        if (next == RepeatModePref.OFF) {
+            _state.value.currentTrack?.let { maybeTopUpVibeQueue(it) }
+        }
     }
 
     fun setSleepTimer(option: SleepTimerOption) {
@@ -472,6 +699,8 @@ class MusicPlayerController(
                 sleepRemainingMs = option.minutes?.takeIf { m -> m > 0 }?.times(60_000L) ?: 0L
             )
         }
+        syncRepeatMode(activePlayer, _state.value.preferences.repeatMode)
+        syncUpcomingPrequeue(activePlayer)
     }
 
     fun updateFavoriteStatus(trackId: Int, isFavorite: Boolean) {
@@ -551,16 +780,67 @@ class MusicPlayerController(
             .build()
     }
 
+    private fun resolveUpcomingTrackForPrequeue(st: PlayerUiState): Track? {
+        if (externalPartyMode || sleepEndAtMs == -1L) return null
+        if (st.preferences.repeatMode == RepeatModePref.ONE) return null
+        val nextIdx = resolveNextIndex(st, manual = false) ?: return null
+        if (nextIdx == st.currentIndex) return null
+        return st.queue.getOrNull(nextIdx)
+    }
+
+    /**
+     * Keeps the active ExoPlayer timeline populated with [current, next] so
+     * track endings transition natively and gaplessly inside the foreground
+     * media session even when the device screen is locked.
+     */
+    private fun syncUpcomingPrequeue(player: ExoPlayer = activePlayer) {
+        if (isCrossfading && player === activePlayer) return
+        val itemCount = player.mediaItemCount
+        if (itemCount == 0) return
+        val curIdx = player.currentMediaItemIndex
+        if (curIdx !in 0 until itemCount) return
+
+        val nextTrack = resolveUpcomingTrackForPrequeue(_state.value)
+        if (nextTrack == null) {
+            if (itemCount > curIdx + 1) {
+                player.removeMediaItems(curIdx + 1, itemCount)
+            }
+            return
+        }
+
+        val targetId = nextTrack.id.toString()
+        val targetUri = nextTrack.playbackUri
+        val existingNextIdx = curIdx + 1
+        if (existingNextIdx < itemCount) {
+            val existing = player.getMediaItemAt(existingNextIdx)
+            val existingUri = existing.localConfiguration?.uri?.toString()
+            if (existing.mediaId == targetId && existingUri == targetUri) {
+                if (itemCount > existingNextIdx + 1) {
+                    player.removeMediaItems(existingNextIdx + 1, itemCount)
+                }
+                return
+            }
+            player.removeMediaItems(existingNextIdx, itemCount)
+        }
+        player.addMediaItem(buildMediaItem(nextTrack))
+    }
+
     private fun loadAndPlayTrackOnActive(track: Track, startMs: Long, shouldPlay: Boolean) {
         lastSavedTickSec = -10L
         playRecordedForTrackId = null
 
         val player = activePlayer
-        player.stop()
-        player.clearMediaItems()
-        player.setMediaItem(buildMediaItem(track))
+        syncRepeatMode(player, _state.value.preferences.repeatMode)
+        val initialItems = buildList {
+            add(buildMediaItem(track))
+            resolveUpcomingTrackForPrequeue(_state.value)?.let { upcoming ->
+                add(buildMediaItem(upcoming))
+            }
+        }
+        // Replace timeline directly without stop()/clearMediaItems() so the
+        // foreground MediaLibrarySession never briefly drops to an empty player.
+        player.setMediaItems(initialItems, 0, startMs.coerceAtLeast(0L))
         player.prepare()
-        if (startMs > 0L) player.seekTo(startMs)
         applyNormalizationVolume(player, track, _state.value.preferences)
         player.playWhenReady = shouldPlay
         if (shouldPlay) player.play() else player.pause()
@@ -571,12 +851,13 @@ class MusicPlayerController(
             it.copy(
                 positionMs = startMs,
                 durationMs = initialDurMs,
-                isPlaying = shouldPlay
+                isPlaying = shouldPlay,
+                playbackError = null
             )
         }
         onUserTransportAction?.invoke(track, shouldPlay, startMs)
         enrichTrackTelemetry(track)
-        checkFavoriteAndMaybeTopUpVibe(track)
+        maybeTopUpVibeQueue(track)
     }
 
     private fun handleTrackEndedNaturally() {
@@ -607,6 +888,29 @@ class MusicPlayerController(
         val nextIdx = resolveNextIndex(st, manual = false)
         if (nextIdx != null) {
             advanceToIndex(nextIdx, autoPlay = true)
+            return
+        }
+
+        // Queue reached the end with Repeat Off: automatically fetch similar Vibe songs.
+        if (!externalPartyMode && finishedTrack != null) {
+            scope.launch {
+                val exclude = _state.value.queue.map { it.id }.toSet()
+                val fresh = repository.getSeedMix(
+                    finishedTrack.id,
+                    count = 15,
+                    mode = "vibe",
+                    excludeIds = exclude
+                ).getOrNull()?.filter { it.id !in exclude }.orEmpty()
+
+                if (fresh.isNotEmpty()) {
+                    val startNextIdx = _state.value.queue.size
+                    _state.update { cur -> cur.copy(queue = cur.queue + fresh, vibeMode = true) }
+                    advanceToIndex(startNextIdx, autoPlay = true)
+                } else {
+                    _progressState.update { it.copy(positionMs = 0L) }
+                    _state.update { it.copy(isPlaying = false, positionMs = 0L) }
+                }
+            }
         } else {
             _progressState.update { it.copy(positionMs = 0L) }
             _state.update { it.copy(isPlaying = false, positionMs = 0L) }
@@ -653,16 +957,39 @@ class MusicPlayerController(
         }
     }
 
-    private fun checkFavoriteAndMaybeTopUpVibe(track: Track) {
+    /**
+     * Proactively fetches similar Vibe tracks when nearing the end of any queue
+     * (including single-track playback) so the next track can be pre-queued
+     * natively before the phone hits the end of the song while locked.
+     */
+    private fun maybeTopUpVibeQueue(track: Track) {
         val st = _state.value
-        if (st.vibeMode && !externalPartyMode) {
-            val remaining = (st.queue.size - 1 - st.currentIndex).coerceAtLeast(0)
-            if (remaining <= 3) {
-                scope.launch {
-                    val exclude = _state.value.queue.map { it.id }.toSet()
-                    repository.getSeedMix(track.id, count = 15, mode = "vibe", excludeIds = exclude)
-                        .onSuccess { fresh -> appendTracksToQueue(fresh) }
-                }
+        if (externalPartyMode || sleepEndAtMs == -1L) return
+        if (st.preferences.repeatMode != RepeatModePref.OFF) return
+        if (st.preferences.shuffleEnabled && st.queue.size > 1) return
+
+        val remaining = (st.queue.size - 1 - st.currentIndex).coerceAtLeast(0)
+        val threshold = if (st.vibeMode) 3 else 2
+        if (remaining > threshold) return
+
+        val now = System.currentTimeMillis()
+        if (isFetchingVibeTopUp) return
+        if (lastVibeSeedTrackId == track.id && now - lastVibeFetchAtMs < 20_000L) return
+
+        isFetchingVibeTopUp = true
+        lastVibeSeedTrackId = track.id
+        lastVibeFetchAtMs = now
+        scope.launch {
+            try {
+                val exclude = _state.value.queue.map { it.id }.toSet()
+                repository.getSeedMix(track.id, count = 15, mode = "vibe", excludeIds = exclude)
+                    .onSuccess { fresh ->
+                        if (fresh.isNotEmpty()) {
+                            appendTracksToQueue(fresh)
+                        }
+                    }
+            } finally {
+                isFetchingVibeTopUp = false
             }
         }
     }
@@ -713,7 +1040,7 @@ class MusicPlayerController(
                     }
                     if (rem <= 30000L && activePlayer.isPlaying) {
                         val progress = (rem / 30000f).coerceIn(0f, 1f)
-                        val fade = kotlin.math.cos(((1f - progress) * kotlin.math.PI / 2.0)).toFloat().coerceIn(0.05f, 1f)
+                        val fade = cos(((1f - progress) * PI / 2.0)).toFloat().coerceIn(0.05f, 1f)
                         activePlayer.volume = computeNormalizedGain(track, st.preferences) * fade
                     }
                     if (rem == 0L) {
@@ -723,7 +1050,9 @@ class MusicPlayerController(
                     }
                 }
 
-                // Telemetry & AutoMix trigger
+                // Telemetry & screen-on Auto-Mix crossfade trigger.
+                // When the screen is locked/off or playing same-album gapless,
+                // ExoPlayer advances natively via the pre-queued MediaItem.
                 if (track != null && activePlayer.isPlaying) {
                     val posSec = pos / 1000.0
                     val durSec = (dur / 1000.0).coerceAtLeast(track.durationSec)
@@ -741,8 +1070,13 @@ class MusicPlayerController(
                         scope.launch { repository.savePlayback(track.id, posSec, durSec, finished = false) }
                     }
 
-                    if (!isCrossfading && !externalPartyMode && sleepEndAtMs != -1L &&
-                        st.preferences.repeatMode != RepeatModePref.ONE && dur > 15_000L
+                    if (!isCrossfading &&
+                        isScreenInteractive() &&
+                        !externalPartyMode &&
+                        sleepEndAtMs != -1L &&
+                        st.preferences.automixEnabled &&
+                        st.preferences.repeatMode != RepeatModePref.ONE &&
+                        dur > 15_000L
                     ) {
                         val nextIdx = resolveNextIndex(st, manual = false)
                         val nextTrack = nextIdx?.let { st.queue.getOrNull(it) }
@@ -751,11 +1085,7 @@ class MusicPlayerController(
                                 track.album.isNotBlank() &&
                                 track.album.equals(nextTrack.album, ignoreCase = true)
 
-                            if (sameAlbum) {
-                                if (dur - pos <= 350L) {
-                                    startCrossfadeTo(nextIdx, nextTrack, fadeMs = 250L, seekIntro = false)
-                                }
-                            } else if (st.preferences.automixEnabled) {
+                            if (!sameAlbum) {
                                 val fadeMs = (st.preferences.automixSeconds * 1000L).toLong().coerceIn(1000L, 12000L)
                                 val outroTriggerMs = track.outroStart
                                     ?.takeIf { it > 10.0 && it < (durSec - 2.0) }
@@ -775,8 +1105,10 @@ class MusicPlayerController(
     }
 
     private fun startCrossfadeTo(nextIndex: Int, nextTrack: Track, fadeMs: Long, seekIntro: Boolean) {
-        if (isCrossfading) return
+        if (isCrossfading || !isScreenInteractive()) return
         isCrossfading = true
+        crossfadeNextIndex = nextIndex
+        crossfadeNextTrack = nextTrack
         _state.update { it.copy(isCrossfading = true) }
         fadeStartMs = System.currentTimeMillis()
         fadeDurationMs = fadeMs
@@ -791,16 +1123,17 @@ class MusicPlayerController(
             (nextTrack.introEnd * 1000.0).toLong()
         } else 0L
 
-        incoming.stop()
-        incoming.clearMediaItems()
-        incoming.setMediaItem(buildMediaItem(nextTrack))
+        incoming.setMediaItems(listOf(buildMediaItem(nextTrack)), 0, startAtMs)
         incoming.prepare()
-        if (startAtMs > 0L) incoming.seekTo(startAtMs)
         incoming.volume = 0f
         incoming.play()
 
         crossfadeJob = scope.launch {
             while (isActive && isCrossfading) {
+                if (!isScreenInteractive()) {
+                    // Screen locked mid-crossfade: finish handoff immediately so sleep cannot stall it.
+                    break
+                }
                 val elapsed = System.currentTimeMillis() - fadeStartMs
                 val p = (elapsed.toFloat() / fadeDurationMs.toFloat()).coerceIn(0f, 1f)
                 val outVol = cos(p * (PI / 2.0)).toFloat() * outgoingTarget
@@ -811,51 +1144,79 @@ class MusicPlayerController(
                 delay(40L)
             }
             if (isCrossfading) {
-                outgoing.pause()
-                outgoing.stop()
-                outgoing.clearMediaItems()
-                activeIsA = !activeIsA
-                isCrossfading = false
-                incoming.volume = incomingTarget
-                equalizerController.attachToSession(incoming.audioSessionId)
-                _activeDeckFlow.value = incoming
-
-                val st = _state.value
-                val nextPlanned = if (st.preferences.shuffleEnabled && st.queue.size > 1) {
-                    st.plannedAfterIndex?.takeIf { it != nextIndex && it in st.queue.indices }
-                        ?: pickRandomIndex(st.queue.size, setOf(nextIndex))
-                } else null
-                val afterPlanned = if (st.preferences.shuffleEnabled && st.queue.size > 2 && nextPlanned != null) {
-                    pickRandomIndex(st.queue.size, setOf(nextIndex, nextPlanned))
-                } else null
-
-                val nextDur = incoming.duration.takeIf { d -> d > 0 }
-                    ?: (nextTrack.durationSec * 1000).toLong()
-                _progressState.value = PlaybackProgress(
-                    positionMs = incoming.currentPosition.coerceAtLeast(0L),
-                    durationMs = nextDur
-                )
-                _state.update {
-                    it.copy(
-                        currentIndex = nextIndex,
-                        plannedNextIndex = nextPlanned,
-                        plannedAfterIndex = afterPlanned,
-                        isCrossfading = false,
-                        isPlaying = incoming.isPlaying,
-                        durationMs = nextDur
-                    )
-                }
-                playRecordedForTrackId = null
-                lastSavedTickSec = -10L
-                enrichTrackTelemetry(nextTrack)
-                checkFavoriteAndMaybeTopUpVibe(nextTrack)
+                completeCrossfadeSwap(nextIndex, nextTrack)
             }
         }
+    }
+
+    private fun completeCrossfadeSwap(nextIndex: Int, nextTrack: Track) {
+        if (!isCrossfading) return
+        crossfadeJob?.cancel()
+        crossfadeJob = null
+
+        val outgoing = activePlayer
+        val incoming = idlePlayer
+        val prefs = _state.value.preferences
+        val incomingTarget = computeNormalizedGain(nextTrack, prefs)
+
+        transferAudioFocusTo(incoming = incoming, outgoing = outgoing)
+        outgoing.pause()
+        outgoing.stop()
+        outgoing.clearMediaItems()
+        activeIsA = !activeIsA
+        isCrossfading = false
+        crossfadeNextIndex = -1
+        crossfadeNextTrack = null
+
+        incoming.volume = incomingTarget
+        incoming.playWhenReady = true
+        if (!incoming.isPlaying && incoming.playbackState != Player.STATE_ENDED) {
+            incoming.play()
+        }
+        equalizerController.attachToSession(incoming.audioSessionId)
+        _activeDeckFlow.value = incoming
+
+        val st = _state.value
+        val nextPlanned = if (st.preferences.shuffleEnabled && st.queue.size > 1) {
+            st.plannedAfterIndex?.takeIf { it != nextIndex && it in st.queue.indices }
+                ?: pickRandomIndex(st.queue.size, setOf(nextIndex))
+        } else null
+        val afterPlanned = if (st.preferences.shuffleEnabled && st.queue.size > 2 && nextPlanned != null) {
+            pickRandomIndex(st.queue.size, setOf(nextIndex, nextPlanned))
+        } else null
+
+        val nextDur = incoming.duration.takeIf { d -> d > 0 }
+            ?: (nextTrack.durationSec * 1000).toLong()
+        _progressState.value = PlaybackProgress(
+            positionMs = incoming.currentPosition.coerceAtLeast(0L),
+            durationMs = nextDur
+        )
+        _state.update {
+            it.copy(
+                currentIndex = nextIndex,
+                plannedNextIndex = nextPlanned,
+                plannedAfterIndex = afterPlanned,
+                isCrossfading = false,
+                isPlaying = incoming.playWhenReady,
+                durationMs = nextDur,
+                playbackError = null
+            )
+        }
+        consecutiveAutoErrors = 0
+        retriedTrackId = null
+        playRecordedForTrackId = null
+        lastSavedTickSec = -10L
+        syncRepeatMode(incoming, _state.value.preferences.repeatMode)
+        syncUpcomingPrequeue(incoming)
+        enrichTrackTelemetry(nextTrack)
+        maybeTopUpVibeQueue(nextTrack)
     }
 
     private fun cancelCrossfade() {
         crossfadeJob?.cancel()
         crossfadeJob = null
+        crossfadeNextIndex = -1
+        crossfadeNextTrack = null
         if (isCrossfading) {
             idlePlayer.pause()
             idlePlayer.stop()
@@ -867,18 +1228,29 @@ class MusicPlayerController(
 
     fun stopAndClear() {
         cancelCrossfade()
+        errorRecoveryJob?.cancel()
+        consecutiveAutoErrors = 0
+        retriedTrackId = null
+        isFetchingVibeTopUp = false
+        lastVibeSeedTrackId = null
+        deckA.repeatMode = Player.REPEAT_MODE_OFF
+        deckB.repeatMode = Player.REPEAT_MODE_OFF
         deckA.pause()
         deckA.stop()
         deckA.clearMediaItems()
         deckB.pause()
         deckB.stop()
         deckB.clearMediaItems()
+        activeIsA = true
+        transferAudioFocusTo(incoming = deckA, outgoing = deckB)
+        _activeDeckFlow.value = deckA
         _state.update { PlayerUiState() }
         _progressState.value = PlaybackProgress()
     }
 
     fun release() {
         cancelCrossfade()
+        errorRecoveryJob?.cancel()
         equalizerController.release()
         deckA.release()
         deckB.release()

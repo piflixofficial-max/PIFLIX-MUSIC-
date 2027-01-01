@@ -49,11 +49,17 @@ class AppContainer(context: Context) {
         )
     }
 
+    @Volatile
+    private var mediaController: MediaController? = null
+
     fun bindMediaSessionService() {
+        if (mediaController != null) return
         val token = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
         val future = MediaController.Builder(appContext, token).buildAsync()
         future.addListener({
-            runCatching { future.get() }
+            runCatching {
+                mediaController = future.get()
+            }
         }, MoreExecutors.directExecutor())
     }
 }
