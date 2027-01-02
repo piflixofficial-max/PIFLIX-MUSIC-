@@ -12,7 +12,6 @@ import com.example.data.remote.CreatePlaylistRequest
 import com.example.data.remote.CsrfLoginOutcome
 import com.example.data.remote.ImportMusicRequest
 import com.example.data.remote.ListeningStatsDto
-import com.example.data.remote.LoginRequest
 import com.example.data.remote.LoudnessResponse
 import com.example.data.remote.LyricsResponse
 import com.example.data.remote.MusicJobStatusDto
@@ -37,6 +36,7 @@ import com.example.domain.model.UserPlaylist
 import com.example.domain.model.toDomain
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.Types
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -236,6 +236,8 @@ class PiFlixRepository(
                 .filter { it.mediaType == null || it.mediaType == "audio" }
                 .map { it.toDomain(offlineById[it.id]) }
             Result.success(audioOnly)
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             val filtered = offlineById.values.map { it.toDomain() }.filter { track ->
                 query.isNullOrBlank() ||
@@ -278,6 +280,8 @@ class PiFlixRepository(
     suspend fun getLyrics(trackId: Int, refresh: Boolean = false): TrackLyrics? = withContext(Dispatchers.IO) {
         try {
             api.getLyrics(trackId, refresh = if (refresh) 1 else null).toDomain()
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             val cached = offlineDao.getById(trackId)?.lyricsJson ?: return@withContext null
             runCatching {
@@ -306,6 +310,8 @@ class PiFlixRepository(
                     posterUrls = dto.posters.mapNotNull { PiFlixConfig.resolveUrl(it) }
                 )
             })
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             val cachedJson = appCacheDao.getCache(cacheKey)
             if (!cachedJson.isNullOrBlank()) {
@@ -396,6 +402,8 @@ class PiFlixRepository(
                 )
             }
             Result.success(mapped)
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             val cachedJson = appCacheDao.getCache(cacheKey)
             if (!cachedJson.isNullOrBlank()) {

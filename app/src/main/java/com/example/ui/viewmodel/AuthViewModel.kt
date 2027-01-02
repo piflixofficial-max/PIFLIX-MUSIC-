@@ -145,6 +145,13 @@ class AuthViewModel(
         }
     }
 
+    fun markOnline() {
+        val current = _authState.value as? AuthUiState.Authenticated ?: return
+        if (current.startInOfflineDownloads) {
+            _authState.value = current.copy(startInOfflineDownloads = false)
+        }
+    }
+
     fun logout() {
         viewModelScope.launch {
             repository.logout()

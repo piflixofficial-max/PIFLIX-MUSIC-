@@ -59,7 +59,6 @@ import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollageArtwork
 import com.example.ui.components.CollapsingLargeEditorialTitle
 import com.example.ui.components.CollapsingTopChrome
-import com.example.ui.components.TerminalBadge
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.components.tactileClickable
 import com.example.ui.theme.PiFlixTheme
@@ -118,7 +117,6 @@ fun PlaylistsScreen(
     ) {
         CollapsingTopChrome(
             compactTitle = stringResource(R.string.module_playlists),
-            badgeText = "${state.userPlaylists.size} SAVED",
             listState = listState,
             onOpenDrawer = onOpenDrawer
         )
@@ -132,18 +130,17 @@ fun PlaylistsScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 6.dp,
+                top = 4.dp,
                 bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item(key = "pl_header") {
                 AnimatedEntranceItem(index = 0) {
                     Column {
                         CollapsingLargeEditorialTitle(
                             title = stringResource(R.string.module_playlists),
-                            eyebrow = stringResource(R.string.module_playlists_sub).uppercase(),
-                            trailingBadge = "${state.userPlaylists.size} SAVED",
+                            eyebrow = "${state.userPlaylists.size} saved",
                             listState = listState
                         )
                         Spacer(modifier = Modifier.height(12.dp))
@@ -155,7 +152,7 @@ fun PlaylistsScreen(
                                     contentColor = Color.White
                                 ),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("playlists_new_btn")
@@ -169,11 +166,11 @@ fun PlaylistsScreen(
                             Button(
                                 onClick = { showImportDialog = true },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = colors.accentCopper.copy(alpha = if (colors.isDark) 0.24f else 0.16f),
-                                    contentColor = colors.accentCopperBright
+                                    containerColor = colors.cardElevated,
+                                    contentColor = colors.textPrimary
                                 ),
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("playlists_import_btn")
@@ -189,21 +186,21 @@ fun PlaylistsScreen(
                 }
             }
 
-            // Import job status card
+            // Import job status panel
             state.importStatus?.let { job ->
                 if (job.running || !job.error.isNullOrBlank()) {
                     item(key = "pl_import_status") {
                         AnimatedEntranceItem(index = 1) {
-                            ClayPanel(modifier = Modifier.fillMaxWidth(), accentLeftBar = true) {
+                            ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Text(
-                                        text = if (job.running) "IMPORTING ON SERVER" else "IMPORT STATUS",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.accentCopperBright
+                                        text = if (job.running) "Importing tracks" else "Import status",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textMuted
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = job.error ?: job.message ?: "Working...",
+                                        text = job.error ?: job.message ?: "Working…",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = colors.textPrimary
                                     )
@@ -232,13 +229,13 @@ fun PlaylistsScreen(
             }
 
             if (state.isLoading && state.smartMixes.isEmpty() && state.userPlaylists.isEmpty()) {
-                items(2, key = { "pl_skel_row_$it" }) {
+                items(2, key = { "pl_skel_row_$it" }) { rowIdx ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        CarouselCardSkeleton(modifier = Modifier.weight(1f))
-                        CarouselCardSkeleton(modifier = Modifier.weight(1f))
+                        CarouselCardSkeleton(modifier = Modifier.weight(1f), index = rowIdx * 2)
+                        CarouselCardSkeleton(modifier = Modifier.weight(1f), index = rowIdx * 2 + 1)
                     }
                 }
             }
@@ -248,83 +245,65 @@ fun PlaylistsScreen(
                     AnimatedEntranceItem(index = 1) {
                         Text(
                             text = stringResource(R.string.smart_mixes_section),
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = colors.accentCopperBright
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = colors.textPrimary
                         )
                     }
                 }
-                items(state.smartMixes.chunked(2), key = { row -> "sm_${row.joinToString("_") { it.slug }}" }) { pair ->
+                items(state.smartMixes.chunked(2), key = { row -> "sm_${row.joinToString("_") { it.slug }}" }, contentType = { "smart_mix_pair" }) { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                            pair.forEach { mix ->
-                                ClayPanel(
+                        pair.forEach { mix ->
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .testTag("smart_mix_card_${mix.slug}")
+                                    .tactileClickable(pressedScale = 0.97f) { onOpenSmartMix(mix) }
+                            ) {
+                                CollageArtwork(
+                                    posters = mix.posterUrls,
+                                    imageLoader = imageLoader,
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("smart_mix_card_${mix.slug}")
-                                        .tactileClickable(pressedScale = 0.97f) { onOpenSmartMix(mix) },
-                                    shape = RoundedCornerShape(22.dp)
-                                ) {
-                                    Column(modifier = Modifier.padding(10.dp)) {
-                                        Box {
-                                            CollageArtwork(
-                                                posters = mix.posterUrls,
-                                                imageLoader = imageLoader,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .aspectRatio(1f),
-                                                cornerRadius = 12.dp
-                                            )
-                                            TerminalBadge(
-                                                text = "SMART MIX",
-                                                accent = colors.accentCopper,
-                                                filled = true,
-                                                modifier = Modifier
-                                                    .align(Alignment.TopStart)
-                                                    .padding(6.dp)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(10.dp))
-                                        Text(
-                                            text = mix.name,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = colors.textPrimary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        Text(
-                                            text = "${mix.count} tracks",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                            color = colors.textMuted,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                            if (pair.size == 1) {
-                                Spacer(modifier = Modifier.weight(1f))
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f),
+                                    cornerRadius = 10.dp
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = mix.name,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium
+                                    ),
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${mix.count} tracks · Smart",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                    color = colors.textMuted,
+                                    maxLines = 1
+                                )
                             }
                         }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
                 }
             }
 
             item(key = "pl_user_hdr") {
                 AnimatedEntranceItem(index = 3) {
                     Text(
-                        text = "${stringResource(R.string.user_playlists_section)} (${state.userPlaylists.size})",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = colors.accentCrimson
+                        text = stringResource(R.string.user_playlists_section),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.textPrimary,
+                        modifier = Modifier.padding(top = 8.dp)
                     )
                 }
             }
@@ -332,90 +311,77 @@ fun PlaylistsScreen(
             items(orderedUserPlaylists.chunked(2), key = { row -> "pl_${row.joinToString("_") { it.id.toString() }}" }) { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                        pair.forEach { pl ->
-                            val isPinned = pl.id in state.pinnedPlaylistIds
-                            ClayPanel(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("user_playlist_card_${pl.id}")
-                                    .tactileClickable(pressedScale = 0.97f) { onOpenUserPlaylist(pl) },
-                                shape = RoundedCornerShape(22.dp)
-                            ) {
-                                Column(modifier = Modifier.padding(10.dp)) {
-                                    Box {
-                                        CollageArtwork(
-                                            posters = pl.posterUrls,
-                                            imageLoader = imageLoader,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .aspectRatio(1f),
-                                            cornerRadius = 12.dp
+                    pair.forEach { pl ->
+                        val isPinned = pl.id in state.pinnedPlaylistIds
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .testTag("user_playlist_card_${pl.id}")
+                                .tactileClickable(pressedScale = 0.97f) { onOpenUserPlaylist(pl) }
+                        ) {
+                            Box {
+                                CollageArtwork(
+                                    posters = pl.posterUrls,
+                                    imageLoader = imageLoader,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .aspectRatio(1f),
+                                    cornerRadius = 10.dp
+                                )
+                                IconButton(
+                                    onClick = { onTogglePinPlaylist(pl.id) },
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .defaultMinSize(48.dp, 48.dp)
+                                        .testTag("playlists_pin_btn_${pl.id}")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (isPinned) colors.accentCrimson
+                                                else Color.Black.copy(alpha = 0.55f)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                                            contentDescription = stringResource(
+                                                if (isPinned) R.string.unpin_playlist_cd else R.string.pin_playlist_cd
+                                            ),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(14.dp)
                                         )
-                                        if (isPinned) {
-                                            TerminalBadge(
-                                                text = "PINNED",
-                                                accent = colors.accentCrimson,
-                                                filled = true,
-                                                modifier = Modifier
-                                                    .align(Alignment.TopStart)
-                                                    .padding(6.dp)
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { onTogglePinPlaylist(pl.id) },
-                                            modifier = Modifier
-                                                .align(Alignment.TopEnd)
-                                                .defaultMinSize(48.dp, 48.dp)
-                                                .testTag("playlists_pin_btn_${pl.id}")
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (isPinned) colors.accentCrimson
-                                                        else colors.backgroundDeep.copy(alpha = 0.78f)
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
-                                                    contentDescription = stringResource(
-                                                        if (isPinned) R.string.unpin_playlist_cd else R.string.pin_playlist_cd
-                                                    ),
-                                                    tint = if (isPinned) Color.White else colors.textPrimary,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            }
-                                        }
                                     }
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = pl.name,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = "${pl.count} tracks",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
-                                        color = colors.textMuted,
-                                        maxLines = 1
-                                    )
                                 }
                             }
-                        }
-                        if (pair.size == 1) {
-                            Spacer(modifier = Modifier.weight(1f))
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = pl.name,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (isPinned) "${pl.count} tracks · Pinned" else "${pl.count} tracks",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                color = if (isPinned) colors.accentCrimson else colors.textMuted,
+                                maxLines = 1
+                            )
                         }
                     }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
             }
         }
     }

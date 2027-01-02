@@ -82,10 +82,36 @@ class PlaybackService : MediaLibraryService() {
 
         serviceScope.launch {
             controller.state
-                .map { Triple(it.currentTrack?.id, it.isPlaying, it.currentTrack?.isOfflineCached) }
+                .map {
+                    listOf(
+                        it.currentTrack?.id,
+                        it.isPlaying,
+                        it.currentTrack?.isOfflineCached,
+                        it.isCurrentFavorite,
+                        it.preferences.shuffleEnabled,
+                        it.preferences.repeatMode,
+                        it.preferences.eqBassDb,
+                        it.preferences.eqMidDb,
+                        it.preferences.eqTrebleDb,
+                        it.preferences.normalizeVolume,
+                        it.preferences.automixEnabled
+                    )
+                }
                 .distinctUntilChanged()
                 .collect {
-                    com.example.widget.PiFlixMusicWidgetProvider.updateAll(this@PlaybackService)
+                    com.example.widget.WidgetUpdater.updateAllWidgets(this@PlaybackService)
+                }
+        }
+
+        serviceScope.launch {
+            controller.progressState
+                .map { prog ->
+                    if (prog.durationMs > 0L) ((prog.positionMs * 50L) / prog.durationMs).toInt()
+                    else 0
+                }
+                .distinctUntilChanged()
+                .collect {
+                    com.example.widget.WidgetUpdater.updateAllWidgets(this@PlaybackService)
                 }
         }
     }

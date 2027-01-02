@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
@@ -65,14 +64,12 @@ import com.example.R
 import com.example.domain.model.Track
 import com.example.ui.components.AnimatedEntranceItem
 import com.example.ui.components.BottomThumbSearchBar
-import com.example.ui.components.ClayInsetBox
 import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollapsingLargeEditorialTitle
 import com.example.ui.components.CollapsingTopChrome
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackRowItem
 import com.example.ui.components.TrackRowSkeleton
-import com.example.ui.components.fadingHorizontalEdges
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.LibraryFilter
@@ -121,7 +118,6 @@ fun LibraryScreen(
     ) {
         CollapsingTopChrome(
             compactTitle = stringResource(R.string.module_audio_hub),
-            badgeText = "${state.tracks.size} TRACKS",
             listState = listState,
             onOpenDrawer = onOpenDrawer
         )
@@ -135,18 +131,18 @@ fun LibraryScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 6.dp,
+                top = 4.dp,
                 bottom = 12.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             item(key = "lib_header") {
                 AnimatedEntranceItem(index = 0) {
                     CollapsingLargeEditorialTitle(
                         title = stringResource(R.string.module_audio_hub),
-                        eyebrow = stringResource(R.string.module_audio_hub_sub).uppercase(),
-                        trailingBadge = "${state.tracks.size} TRACKS",
-                        listState = listState
+                        eyebrow = "${state.tracks.size} tracks",
+                        listState = listState,
+                        modifier = Modifier.padding(bottom = 12.dp)
                     )
                 }
             }
@@ -156,8 +152,10 @@ fun LibraryScreen(
                     AnimatedEntranceItem(index = 1) {
                         TerminalBadge(
                             text = stringResource(R.string.offline_mode_banner),
-                            accent = colors.accentCopperBright,
-                            modifier = Modifier.fillMaxWidth()
+                            accent = colors.textMuted,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp)
                         )
                     }
                 }
@@ -167,13 +165,13 @@ fun LibraryScreen(
             item(key = "lib_filters") {
                 AnimatedEntranceItem(index = 1) {
                     Column(
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.padding(bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val filterScrollState = rememberScrollState()
                         Row(
                             modifier = Modifier
-                                .fadingHorizontalEdges(filterScrollState)
-                                .horizontalScroll(filterScrollState),
+.horizontalScroll(filterScrollState),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             FilterChip(
@@ -245,8 +243,7 @@ fun LibraryScreen(
                             val sortScrollState = rememberScrollState()
                             Row(
                                 modifier = Modifier
-                                    .fadingHorizontalEdges(sortScrollState)
-                                    .horizontalScroll(sortScrollState),
+.horizontalScroll(sortScrollState),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 LibrarySort.entries.forEach { sortOption ->
@@ -420,8 +417,7 @@ fun LibraryScreen(
                                     val suggScroll = rememberScrollState()
                                     Row(
                                         modifier = Modifier
-                                            .fadingHorizontalEdges(suggScroll)
-                                            .horizontalScroll(suggScroll),
+.horizontalScroll(suggScroll),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         quickSuggestions.forEach { term ->
@@ -458,8 +454,8 @@ fun LibraryScreen(
             }
 
             if (state.isLoading && state.tracks.isEmpty()) {
-                items(6, key = { "lib_skel_$it" }) {
-                    TrackRowSkeleton()
+                items(6, key = { "lib_skel_$it" }) { idx ->
+                    TrackRowSkeleton(index = idx)
                 }
             } else if (state.tracks.isEmpty()) {
                 item(key = "lib_empty") {
@@ -471,12 +467,14 @@ fun LibraryScreen(
                                     .padding(32.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.LibraryMusic,
-                                    contentDescription = null,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(44.dp)
-                                )
+                                com.example.ui.components.AmbientBreathingBox {
+                                    Icon(
+                                        imageVector = Icons.Default.LibraryMusic,
+                                        contentDescription = null,
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(44.dp)
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Text(
                                     text = stringResource(R.string.empty_library_title),
@@ -494,7 +492,7 @@ fun LibraryScreen(
                     }
                 }
             } else {
-                itemsIndexed(state.tracks, key = { _, t -> t.id }) { idx, track ->
+                itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "library_track_item" }) { idx, track ->
                     TrackRowItem(
                         index = idx,
                         track = track,

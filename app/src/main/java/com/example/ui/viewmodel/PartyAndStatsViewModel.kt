@@ -18,9 +18,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class StatsPeriod(val apiValue: String, val label: String) {
-    MONTH("month", "30_DAYS"),
-    YEAR("year", "1_YEAR"),
-    ALL("all", "ALL_TIME")
+    MONTH("month", "30 Days"),
+    YEAR("year", "1 Year"),
+    ALL("all", "All Time")
 }
 
 data class StatsUiState(
@@ -139,9 +139,16 @@ class PartyAndStatsViewModel(
         val msg = _partyState.value.chatInput.trim()
         if (msg.isEmpty()) return
         viewModelScope.launch {
-            _partyState.update { it.copy(chatInput = "") }
+            _partyState.update { it.copy(chatInput = "", errorMessage = null) }
             repository.sendPartyChat(code, msg).onSuccess { snap ->
                 _partyState.update { it.copy(activeParty = snap) }
+            }.onFailure { err ->
+                _partyState.update { st ->
+                    st.copy(
+                        chatInput = st.chatInput.ifBlank { msg },
+                        errorMessage = err.localizedMessage ?: "Could not send message"
+                    )
+                }
             }
         }
     }
@@ -242,5 +249,11 @@ class PartyAndStatsViewModel(
                 errorMessage = msg ?: "Watch Party room ended."
             )
         }
+    }
+
+    override fun onCleared() {
+        partyPollJob?.cancel()
+        playerController.setPartyCallbacks(isPartyMember = false, onTransport = null)
+        super.onCleared()
     }
 }

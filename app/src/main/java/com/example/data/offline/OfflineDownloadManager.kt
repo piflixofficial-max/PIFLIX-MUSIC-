@@ -12,10 +12,12 @@ import com.example.data.remote.PiFlixConfig
 import com.example.domain.model.DownloadProgress
 import com.example.domain.model.Track
 import com.squareup.moshi.Moshi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -164,6 +166,9 @@ class OfflineDownloadManager(
                     }
                     trimPrecacheLru()
                 }
+            } catch (e: CancellationException) {
+                runCatching { tempFile.delete() }
+                throw e
             } catch (_: Throwable) {
                 runCatching { tempFile.delete() }
             }
@@ -211,11 +216,22 @@ class OfflineDownloadManager(
         _downloads.update { it - trackId }
     }
 
+    private fun isInsideOfflineDir(file: File): Boolean {
+        return runCatching {
+            val base = offlineDir.canonicalFile.path + File.separator
+            file.canonicalFile.path.startsWith(base)
+        }.getOrDefault(false)
+    }
+
     suspend fun removeOffline(trackId: Int) = withContext(Dispatchers.IO) {
         cancel(trackId)
         dao.getById(trackId)?.let { entity ->
-            runCatching { File(entity.localAudioPath).delete() }
-            entity.localPosterPath?.let { path -> runCatching { File(path).delete() } }
+            val audioFile = File(entity.localAudioPath)
+            if (isInsideOfflineDir(audioFile)) runCatching { audioFile.delete() }
+            entity.localPosterPath?.let { path ->
+                val posterFile = File(path)
+                if (isInsideOfflineDir(posterFile)) runCatching { posterFile.delete() }
+            }
         }
         dao.deleteById(trackId)
         _downloads.update { it - trackId }
@@ -233,10 +249,11 @@ class OfflineDownloadManager(
                 _waitingForWifi.value = false
 
                 val nextTrack = synchronized(downloadQueue) {
-                    if (downloadQueue.isNotEmpty()) downloadQueue.removeAt(0) else null
+                    if (downloadQueue.isNotEmpty()) {
+                        downloadQueue.removeAt(0).also { queuedTrackIds.remove(it.id) }
+                    } else null
                 }
                 if (nextTrack != null) {
-                    queuedTrackIds.remove(nextTrack.id)
                     activeTrackId = nextTrack.id
                     val job = launch {
                         downloadWithMetadata(nextTrack)
@@ -257,37 +274,69 @@ class OfflineDownloadManager(
 
         val tempAudio = File(offlineDir, "track_${track.id}.tmp")
         val finalAudio = File(offlineDir, "track_${track.id}.mp3")
+        val tempPoster = File(offlineDir, "poster_${track.id}.tmp")
         val posterFile = File(offlineDir, "poster_${track.id}.jpg")
 
         try {
             // Promote already pre-cached complete file directly to offline storage when available
-            val precached = getPrecachedFile(track.id)
-            if (precached != null) {
-                precached.copyTo(finalAudio, overwrite = true)
+            val promotedFromPrecache = getPrecachedFile(track.id)?.let { precached ->
+                runCatching {
+                    precached.copyTo(tempAudio, overwrite = true)
+                    if (finalAudio.exists()) finalAudio.delete()
+                    if (!tempAudio.renameTo(finalAudio)) {
+                        tempAudio.copyTo(finalAudio, overwrite = true)
+                        tempAudio.delete()
+                    }
+                    finalAudio.exists() && finalAudio.length() > 0L
+                }.getOrDefault(false)
+            } ?: false
+
+            if (promotedFromPrecache) {
                 _downloads.update { it + (track.id to DownloadProgress(track.id, 0.99f)) }
             } else {
                 val streamReq = Request.Builder().url(PiFlixConfig.streamUrl(track.id)).build()
                 okHttpClient.newCall(streamReq).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
                     val body = resp.body ?: error("Empty stream")
-                    val totalBytes = body.contentLength().coerceAtLeast(1L)
+                    val expectedBytes = body.contentLength()
                     body.byteStream().use { input ->
                         FileOutputStream(tempAudio).use { output ->
                             val buf = ByteArray(16 * 1024)
                             var copied = 0L
                             var lastReported = -1
-                            while (true) {
+                            while (currentCoroutineContext().isActive) {
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 output.write(buf, 0, read)
                                 copied += read
-                                val pct = ((copied * 100L) / totalBytes).toInt().coerceIn(0, 99)
-                                if (pct != lastReported && (pct - lastReported >= 3 || pct == 99)) {
-                                    lastReported = pct
-                                    _downloads.update {
-                                        it + (track.id to DownloadProgress(track.id, pct / 100f))
+                                if (expectedBytes > 0L) {
+                                    val pct = ((copied * 100L) / expectedBytes).toInt().coerceIn(0, 99)
+                                    if (pct != lastReported && (pct - lastReported >= 3 || pct == 99)) {
+                                        lastReported = pct
+                                        _downloads.update {
+                                            it + (track.id to DownloadProgress(track.id, pct / 100f))
+                                        }
+                                    }
+                                } else {
+                                    // Smooth progress for chunked responses without Content-Length
+                                    val est = (copied.toFloat() / (copied.toFloat() + 2_500_000f)).coerceIn(0.05f, 0.92f)
+                                    val pct = (est * 100).toInt()
+                                    if (pct - lastReported >= 5) {
+                                        lastReported = pct
+                                        _downloads.update {
+                                            it + (track.id to DownloadProgress(track.id, est))
+                                        }
                                     }
                                 }
+                            }
+                            if (!currentCoroutineContext().isActive) {
+                                throw CancellationException("Download canceled")
+                            }
+                            if (copied <= 0L) {
+                                error("Downloaded audio stream was empty")
+                            }
+                            if (expectedBytes > 0L && copied != expectedBytes) {
+                                error("Incomplete download ($copied / $expectedBytes bytes)")
                             }
                         }
                     }
@@ -299,18 +348,31 @@ class OfflineDownloadManager(
                 }
             }
 
-            // 2. Download artwork poster with metadata
+            // 2. Download artwork poster atomically with metadata
             val savedPosterPath: String? = runCatching {
                 val posterReq = Request.Builder().url(PiFlixConfig.posterUrl(track.id, 640)).build()
                 okHttpClient.newCall(posterReq).execute().use { resp ->
                     if (resp.isSuccessful) {
                         resp.body?.byteStream()?.use { input ->
-                            FileOutputStream(posterFile).use { output -> input.copyTo(output) }
+                            FileOutputStream(tempPoster).use { output -> input.copyTo(output) }
                         }
-                        if (posterFile.length() > 0L) posterFile.absolutePath else null
+                        if (tempPoster.exists() && tempPoster.length() > 0L) {
+                            if (posterFile.exists()) posterFile.delete()
+                            if (!tempPoster.renameTo(posterFile)) {
+                                tempPoster.copyTo(posterFile, overwrite = true)
+                                tempPoster.delete()
+                            }
+                            posterFile.absolutePath
+                        } else {
+                            runCatching { tempPoster.delete() }
+                            null
+                        }
                     } else null
                 }
-            }.getOrNull()
+            }.getOrElse {
+                runCatching { tempPoster.delete() }
+                null
+            }
 
             // 3. Fetch synchronized lyrics metadata
             val lyricsJson: String? = runCatching {
@@ -340,8 +402,14 @@ class OfflineDownloadManager(
             )
             dao.upsert(entity)
             _downloads.update { it + (track.id to DownloadProgress(track.id, 1f, isCompleted = true)) }
+        } catch (e: CancellationException) {
+            runCatching { tempAudio.delete() }
+            runCatching { tempPoster.delete() }
+            _downloads.update { it - track.id }
+            throw e
         } catch (_: Throwable) {
             runCatching { tempAudio.delete() }
+            runCatching { tempPoster.delete() }
             _downloads.update { it + (track.id to DownloadProgress(track.id, 0f, isFailed = true)) }
         }
     }

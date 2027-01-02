@@ -25,7 +25,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,9 +43,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -98,9 +95,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -143,14 +138,15 @@ fun formatDurationMs(ms: Long): String = formatDuration(ms / 1000.0)
  */
 fun Modifier.tactileClickable(
     enabled: Boolean = true,
-    pressedScale: Float = 0.97f,
+    pressedScale: Float = 0.968f,
     onClick: () -> Unit
 ): Modifier = composed {
+    val reduceMotion = LocalReduceMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 780f),
+        targetValue = if (pressed && enabled && !reduceMotion) pressedScale else 1f,
+        animationSpec = MotionTokens.TactileSpring,
         label = "tactileScale"
     )
     this
@@ -167,23 +163,6 @@ fun Modifier.tactileClickable(
 }
 
 /**
- * Smoothly fades the left/right edges of a horizontal LazyRow carousel when scrollable,
- * avoiding hard content clipping at viewport edges.
- */
-fun Modifier.fadingHorizontalEdges(
-    listState: LazyListState,
-    edgeWidth: Dp = 20.dp
-): Modifier = this
-
-/**
- * Horizontal edge modifier kept as a clean flat no-op (no gradient fades).
- */
-fun Modifier.fadingHorizontalEdges(
-    scrollState: ScrollState,
-    edgeWidth: Dp = 18.dp
-): Modifier = this
-
-/**
  * Crossfades stateful icons (Play/Pause, Favorite/Unfavorite) with scale and subtle motion blur.
  */
 @Composable
@@ -194,6 +173,7 @@ fun <T> BlurredIconSwap(
     content: @Composable (T) -> Unit
 ) {
     val perfTier = LocalPerformanceTier.current
+    val useBlur = perfTier != PerformanceTier.LOW && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     AnimatedContent(
         targetState = targetState,
         modifier = modifier,
@@ -208,14 +188,18 @@ fun <T> BlurredIconSwap(
         },
         label = label
     ) { state ->
-        val blurRadius by transition.animateDp(
-            transitionSpec = { tween(180, easing = FastOutSlowInEasing) },
-            label = "iconSwapBlur"
-        ) { enterExit ->
-            if (enterExit == EnterExitState.Visible) 0.dp else 4.dp
-        }
-        val blurModifier = if (perfTier != PerformanceTier.LOW && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadius > 0.2.dp) {
-            Modifier.blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+        val blurModifier = if (useBlur) {
+            val blurRadius by transition.animateDp(
+                transitionSpec = { tween(180, easing = FastOutSlowInEasing) },
+                label = "iconSwapBlur"
+            ) { enterExit ->
+                if (enterExit == EnterExitState.Visible) 0.dp else 4.dp
+            }
+            if (blurRadius > 0.2.dp) {
+                Modifier.blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+            } else {
+                Modifier
+            }
         } else {
             Modifier
         }
@@ -226,47 +210,33 @@ fun <T> BlurredIconSwap(
 }
 
 @Composable
-fun rememberShimmerBrush(): Brush {
-    val colors = PiFlixTheme.colors
-    val base = colors.cardElevated
-    val transition = rememberInfiniteTransition(label = "skeletonShimmer")
-    val pulseAlpha by transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "shimmerPulse"
-    )
-    return SolidColor(base.copy(alpha = pulseAlpha))
+fun rememberShimmerBrush(staggerIndex: Int = 0): Brush {
+    return rememberStaggeredShimmerBrush(staggerIndex)
 }
 
 @Composable
-fun TrackRowSkeleton(modifier: Modifier = Modifier) {
-    val shimmer = rememberShimmerBrush()
-    ClayPanel(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp)
-    ) {
+fun TrackRowSkeleton(modifier: Modifier = Modifier, index: Int = 0) {
+    val colors = PiFlixTheme.colors
+    val shimmer = rememberShimmerBrush(index)
+    Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(horizontal = 4.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .width(26.dp)
-                    .height(12.dp)
+                    .width(24.dp)
+                    .height(11.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(shimmer)
             )
-            Spacer(modifier = Modifier.width(4.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .background(shimmer)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -277,61 +247,61 @@ fun TrackRowSkeleton(modifier: Modifier = Modifier) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.68f)
-                        .height(14.dp)
-                        .clip(RoundedCornerShape(6.dp))
+                        .height(13.dp)
+                        .clip(RoundedCornerShape(4.dp))
                         .background(shimmer)
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(0.42f)
-                        .height(11.dp)
-                        .clip(RoundedCornerShape(5.dp))
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(4.dp))
                         .background(shimmer)
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Box(
                 modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(18.dp)
+                    .clip(CircleShape)
                     .background(shimmer)
             )
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 94.dp),
+            thickness = 0.5.dp,
+            color = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.55f else 0.40f)
+        )
     }
 }
 
 @Composable
-fun CarouselCardSkeleton(modifier: Modifier = Modifier) {
-    val shimmer = rememberShimmerBrush()
-    ClayPanel(
-        modifier = modifier.width(164.dp),
-        shape = RoundedCornerShape(22.dp)
-    ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(132.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(shimmer)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.75f)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(shimmer)
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(0.45f)
-                    .height(11.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(shimmer)
-            )
-        }
+fun CarouselCardSkeleton(modifier: Modifier = Modifier, index: Int = 0) {
+    val shimmer = rememberShimmerBrush(index)
+    Column(modifier = modifier.width(156.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(156.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(shimmer)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.75f)
+                .height(13.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(shimmer)
+        )
+        Spacer(modifier = Modifier.height(5.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(0.45f)
+                .height(10.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(shimmer)
+        )
     }
 }
 
@@ -340,7 +310,7 @@ fun StatsCardSkeleton(modifier: Modifier = Modifier) {
     val shimmer = rememberShimmerBrush()
     ClayPanel(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -349,22 +319,22 @@ fun StatsCardSkeleton(modifier: Modifier = Modifier) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.4f)
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .height(11.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(shimmer)
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.65f)
-                    .height(26.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .height(24.dp)
+                    .clip(RoundedCornerShape(6.dp))
                     .background(shimmer)
             )
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.55f)
-                    .height(12.dp)
-                    .clip(RoundedCornerShape(5.dp))
+                    .height(11.dp)
+                    .clip(RoundedCornerShape(4.dp))
                     .background(shimmer)
             )
         }
@@ -377,19 +347,29 @@ fun AnimatedEntranceItem(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val progress = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        if (index > 0) delay((index.coerceAtMost(2) * 10L))
+    val reduceMotion = LocalReduceMotion.current
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(reduceMotion) {
+        if (reduceMotion) {
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (index > 0) delay(index.coerceAtMost(6) * 28L)
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 110, easing = FastOutSlowInEasing)
+            animationSpec = MotionTokens.EntranceSpring
         )
     }
     Box(
         modifier = modifier.graphicsLayer {
             val p = progress.value
-            alpha = p
-            translationY = (1f - p) * 8f
+            alpha = p.coerceIn(0f, 1f)
+            if (!reduceMotion) {
+                translationY = (1f - p) * 20f
+                val s = 0.985f + 0.015f * p
+                scaleX = s
+                scaleY = s
+            }
         }
     ) {
         content()
@@ -401,6 +381,25 @@ fun AnimatedEqualizerBars(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val reduceMotion = LocalReduceMotion.current
+    if (reduceMotion) {
+        Row(
+            modifier = modifier.height(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            listOf(0.55f, 0.90f, 0.65f).forEach { level ->
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height((14f * level).dp)
+                        .clip(CircleShape)
+                        .background(color)
+                )
+            }
+        }
+        return
+    }
     val transition = rememberInfiniteTransition(label = "eqBars")
     val bar1 by transition.animateFloat(
         initialValue = 0.35f,
@@ -464,7 +463,7 @@ fun PiFlixWordmark(
 @Composable
 fun ClayPanel(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(14.dp),
     elevated: Boolean = false,
     accentLeftBar: Boolean = false,
     accentBarColor: Color = PiFlixTheme.colors.accentCrimson,
@@ -475,11 +474,11 @@ fun ClayPanel(
     val isLowTier = perfTier == PerformanceTier.LOW
 
     val containerColor = if (elevated) colors.cardElevated else colors.cardSurface
-    val hairlineTint = colors.borderHighlight
-    
+    val hairlineTint = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.72f else 0.55f)
+
     val baseModifier = if (elevated && !isLowTier) {
         modifier.shadow(
-            elevation = if (colors.isDark) 7.dp else 5.dp,
+            elevation = if (colors.isDark) 4.dp else 3.dp,
             shape = shape,
             ambientColor = colors.borderShadow,
             spotColor = colors.borderShadow
@@ -498,11 +497,11 @@ fun ClayPanel(
                     drawRect(
                         color = accentBarColor,
                         topLeft = Offset.Zero,
-                        size = Size(width = 4.dp.toPx(), height = size.height)
+                        size = Size(width = 3.dp.toPx(), height = size.height)
                     )
                 }
             }
-            .border(width = 1.dp, color = hairlineTint, shape = shape)
+            .border(width = 0.75.dp, color = hairlineTint, shape = shape)
     ) {
         content()
     }
@@ -511,15 +510,16 @@ fun ClayPanel(
 @Composable
 fun ClayInsetBox(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(14.dp),
+    shape: Shape = RoundedCornerShape(10.dp),
     content: @Composable () -> Unit
 ) {
     val colors = PiFlixTheme.colors
+    val hairlineTint = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.65f else 0.50f)
     Box(
         modifier = modifier
             .clip(shape)
             .background(colors.backgroundDeep)
-            .border(width = 1.dp, color = colors.borderHighlight, shape = shape)
+            .border(width = 0.75.dp, color = hairlineTint, shape = shape)
     ) {
         content()
     }
@@ -646,9 +646,9 @@ fun PiFlixIntroSplash(
             }
 
             Surface(
-                shape = CircleShape,
-                color = colors.splashLogo.copy(alpha = 0.08f),
-                border = BorderStroke(1.dp, colors.splashLogo.copy(alpha = 0.25f)),
+                shape = RoundedCornerShape(10.dp),
+                color = colors.cardSurface,
+                border = BorderStroke(0.75.dp, colors.borderHighlight.copy(alpha = 0.6f)),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .defaultMinSize(minWidth = 64.dp, minHeight = 48.dp)
@@ -660,9 +660,9 @@ fun PiFlixIntroSplash(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "[ ${stringResource(R.string.skip_intro).uppercase(Locale.US)} ]",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.splashLogo
+                        text = stringResource(R.string.skip_intro),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textPrimary
                     )
                 }
             }
@@ -679,21 +679,20 @@ fun TerminalBadge(
     maxLines: Int = 1
 ) {
     val colors = PiFlixTheme.colors
-    val bg = if (filled) accent else colors.cardElevated
+    val bg = if (filled) accent else accent.copy(alpha = if (colors.isDark) 0.14f else 0.10f)
     val fg = if (filled) Color.White else accent
     Surface(
         modifier = modifier,
         color = bg,
-        shape = RoundedCornerShape(8.dp),
-        border = if (filled) null else BorderStroke(1.dp, accent)
+        shape = RoundedCornerShape(6.dp)
     ) {
         Text(
             text = text,
             color = fg,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
         )
     }
 }
@@ -704,29 +703,31 @@ fun TrackArtwork(
     imageLoader: ImageLoader,
     contentDescription: String?,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 14.dp
+    cornerRadius: Dp = 8.dp,
+    decodeSizePx: Int = 360
 ) {
     val colors = PiFlixTheme.colors
     val context = LocalContext.current
-    val hairline = colors.borderHighlight
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+    val hairline = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.45f else 0.35f)
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(cornerRadius))
+            .clip(shape)
             .background(colors.backgroundDeep)
-            .border(1.dp, hairline, RoundedCornerShape(cornerRadius)),
+            .border(0.5.dp, hairline, shape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = Icons.Default.MusicNote,
             contentDescription = null,
             tint = colors.textDim,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(22.dp)
         )
         if (!model.isNullOrBlank()) {
-            val request = remember(model, context) {
+            val request = remember(model, context, decodeSizePx) {
                 ImageRequest.Builder(context)
                     .data(model)
-                    .size(360)
+                    .size(decodeSizePx)
                     .crossfade(false)
                     .build()
             }
@@ -746,16 +747,16 @@ fun CollageArtwork(
     posters: List<String>,
     imageLoader: ImageLoader,
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 16.dp
+    cornerRadius: Dp = 10.dp
 ) {
     val colors = PiFlixTheme.colors
     val context = LocalContext.current
-    val hairline = colors.borderHighlight
+    val hairline = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.45f else 0.35f)
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
             .background(colors.backgroundDeep)
-            .border(1.dp, hairline, RoundedCornerShape(cornerRadius)),
+            .border(0.5.dp, hairline, RoundedCornerShape(cornerRadius)),
         contentAlignment = Alignment.Center
     ) {
         if (posters.isEmpty()) {
@@ -842,52 +843,57 @@ fun TrackRowItem(
     onSwipeAddToQueue: (() -> Unit)? = null
 ) {
     val colors = PiFlixTheme.colors
-    val titleColor = colors.textPrimary
-    val artistColor = if (isPlayingCurrent) colors.accentCrimson else colors.textMuted
+    val titleColor = if (isPlayingCurrent) colors.accentCrimson else colors.textPrimary
+    val artistColor = colors.textMuted
+    val dividerColor = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.55f else 0.40f)
 
     val rowCard: @Composable (Modifier) -> Unit = { cardModifier ->
-        ClayPanel(
+        Column(
             modifier = cardModifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(
+                    if (isPlayingCurrent) {
+                        if (colors.isDark) colors.cardElevated.copy(alpha = 0.65f) else colors.cardSurface
+                    } else {
+                        Color.Transparent
+                    }
+                )
                 .testTag("track_row_${track.id}")
-                .tactileClickable(pressedScale = 0.985f, onClick = onClick),
-            shape = RoundedCornerShape(20.dp),
-            elevated = isPlayingCurrent,
-            accentLeftBar = isPlayingCurrent,
-            accentBarColor = colors.accentCrimson
+                .tactileClickable(pressedScale = 0.985f, onClick = onClick)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        if (isPlayingCurrent) colors.cardElevated else Color.Transparent
-                    )
-                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                    .padding(start = 4.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    modifier = Modifier.width(26.dp),
-                    contentAlignment = Alignment.CenterStart
+                    modifier = Modifier.width(24.dp),
+                    contentAlignment = Alignment.Center
                 ) {
                     if (isPlayingCurrent) {
                         AnimatedEqualizerBars(color = colors.accentCrimson)
                     } else {
                         Text(
-                            text = String.format(Locale.US, "%02d", index + 1),
+                            text = (index + 1).toString(),
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = MonoFontFamily,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Normal
                             ),
-                            color = colors.textMuted
+                            color = colors.textDim
                         )
                     }
                 }
+                Spacer(modifier = Modifier.width(6.dp))
                 TrackArtwork(
                     model = track.artworkModel,
                     imageLoader = imageLoader,
                     contentDescription = track.title,
                     modifier = Modifier.size(48.dp),
-                    cornerRadius = 10.dp
+                    cornerRadius = 6.dp,
+                    decodeSizePx = 144
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -895,7 +901,7 @@ fun TrackRowItem(
                         text = track.title,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = if (isPlayingCurrent) FontWeight.SemiBold else FontWeight.Medium
                         ),
                         color = titleColor,
                         maxLines = 1,
@@ -905,7 +911,7 @@ fun TrackRowItem(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = track.artist,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
                             color = artistColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -914,26 +920,36 @@ fun TrackRowItem(
                         if (track.durationSec > 0.0) {
                             Text(
                                 text = " · ${formatDuration(track.durationSec)}",
-                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = MonoFontFamily,
+                                    fontSize = 11.sp
+                                ),
                                 color = colors.textDim,
                                 maxLines = 1
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 if (isFavorite) {
-                    Icon(
-                        imageVector = Icons.Default.Favorite,
-                        contentDescription = null,
-                        tint = colors.accentCrimson,
-                        modifier = Modifier.padding(end = 4.dp).size(15.dp)
-                    )
+                    HeartBurstContainer(
+                        isFavorite = true,
+                        accentColor = colors.accentCrimson,
+                        burstSize = 28.dp,
+                        modifier = Modifier.padding(end = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = null,
+                            tint = colors.accentCrimson,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
                 if (downloadProgress != null && !downloadProgress.isCompleted && !downloadProgress.isFailed) {
                     CircularProgressIndicator(
                         progress = { downloadProgress.progress },
-                        modifier = Modifier.padding(end = 4.dp).size(17.dp),
+                        modifier = Modifier.padding(end = 4.dp).size(16.dp),
                         strokeWidth = 2.dp,
                         color = colors.accentGreen
                     )
@@ -942,28 +958,31 @@ fun TrackRowItem(
                         imageVector = Icons.Default.CheckCircle,
                         contentDescription = "Saved offline",
                         tint = colors.accentGreen,
-                        modifier = Modifier.padding(end = 4.dp).size(15.dp)
+                        modifier = Modifier.padding(end = 4.dp).size(14.dp)
                     )
                 }
                 Box(
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(CircleShape)
                         .testTag("track_more_${track.id}")
-                        .tactileClickable(pressedScale = 0.92f, onClick = onMoreClick),
+                        .tactileClickable(pressedScale = 0.90f, onClick = onMoreClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    ClayInsetBox(shape = RoundedCornerShape(10.dp)) {
-                        Icon(
-                            imageVector = Icons.Default.MoreHoriz,
-                            contentDescription = stringResource(R.string.track_options_cd),
-                            tint = colors.textMuted,
-                            modifier = Modifier
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .size(18.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.MoreHoriz,
+                        contentDescription = stringResource(R.string.track_options_cd),
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
+            }
+            if (!isPlayingCurrent) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 94.dp),
+                    thickness = 0.5.dp,
+                    color = dividerColor
+                )
             }
         }
     }
@@ -990,7 +1009,7 @@ fun TrackRowItem(
             Box(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(
                         when {
                             swipingRight -> colors.accentCrimson.copy(alpha = 0.25f + 0.70f * progress)
@@ -1004,10 +1023,10 @@ fun TrackRowItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.graphicsLayer {
-                        val s = 0.85f + 0.15f * progress
-                        scaleX = s
-                        scaleY = s
-                        alpha = (0.4f + 0.6f * progress)
+                        val pop = if (crossedThreshold) 1.09f else (0.84f + 0.16f * progress)
+                        scaleX = pop
+                        scaleY = pop
+                        alpha = (0.38f + 0.62f * progress)
                     }
                 ) {
                     if (swipingRight) {
@@ -1056,7 +1075,7 @@ fun TrackRowItem(
                                 }
                                 offsetX.animateTo(
                                     0f,
-                                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 520f)
+                                    animationSpec = MotionTokens.SwipeSpring
                                 )
                             }
                             crossedThreshold = false
@@ -1066,7 +1085,7 @@ fun TrackRowItem(
                             scope.launch {
                                 offsetX.animateTo(
                                     0f,
-                                    animationSpec = spring(dampingRatio = 0.74f, stiffness = 520f)
+                                    animationSpec = MotionTokens.SwipeSpring
                                 )
                             }
                         },

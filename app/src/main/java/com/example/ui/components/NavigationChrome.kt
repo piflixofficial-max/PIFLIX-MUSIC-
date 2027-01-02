@@ -67,7 +67,6 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -97,10 +96,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -270,9 +267,9 @@ fun CollapsingTopChrome(
                 )
             }
             HorizontalDivider(
-                color = colors.borderHighlight,
-                thickness = 1.dp,
-                modifier = Modifier.graphicsLayer { alpha = collapseFraction * 0.75f }
+                color = colors.borderHighlight.copy(alpha = 0.55f),
+                thickness = 0.5.dp,
+                modifier = Modifier.graphicsLayer { alpha = collapseFraction }
             )
         }
     }
@@ -292,6 +289,7 @@ fun CollapsingLargeEditorialTitle(
     badgeAccent: Color = PiFlixTheme.colors.accentCrimson
 ) {
     val colors = PiFlixTheme.colors
+    val reduceMotion = LocalReduceMotion.current
     val collapseFraction by remember(listState) {
         derivedStateOf {
             when {
@@ -300,8 +298,17 @@ fun CollapsingLargeEditorialTitle(
             }
         }
     }
-    val scale = 1f - (collapseFraction * 0.06f)
-    val alpha = 1f - (collapseFraction * 0.70f)
+    val parallaxOffsetPx by remember(listState) {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex == 0) {
+                listState.firstVisibleItemScrollOffset * 0.22f
+            } else {
+                0f
+            }
+        }
+    }
+    val scale = if (reduceMotion) 1f else (1f - (collapseFraction * 0.06f))
+    val alpha = 1f - (collapseFraction * 0.72f)
 
     Column(
         modifier = modifier
@@ -310,15 +317,18 @@ fun CollapsingLargeEditorialTitle(
                 scaleX = scale
                 scaleY = scale
                 this.alpha = alpha
+                if (!reduceMotion) {
+                    translationY = parallaxOffsetPx
+                }
             }
     ) {
         if (!eyebrow.isNullOrBlank()) {
             Text(
                 text = eyebrow,
                 style = MaterialTheme.typography.labelMedium,
-                color = colors.accentCopperBright
+                color = colors.textMuted
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -418,10 +428,8 @@ fun FloatingPillNavigationBar(
                         .fillMaxWidth()
                         .padding(bottom = 8.dp)
                         .testTag("tab_shortcuts_popover"),
-                    shape = RoundedCornerShape(22.dp),
-                    elevated = true,
-                    accentLeftBar = true,
-                    accentBarColor = colors.accentCopperBright
+                    shape = RoundedCornerShape(14.dp),
+                    elevated = true
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Row(
@@ -430,9 +438,9 @@ fun FloatingPillNavigationBar(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${tab.label.uppercase(Locale.US)} · ${stringResource(R.string.shortcuts_label)}",
+                                text = "${tab.label} · ${stringResource(R.string.shortcuts_label)}",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = colors.accentCopperBright
+                                color = colors.textMuted
                             )
                             IconButton(
                                 onClick = { shortcutTabIndex = null },
@@ -836,14 +844,14 @@ fun BottomThumbSearchBar(
             .fillMaxWidth()
             .imePadding()
             .shadow(
-                elevation = if (colors.isDark) 12.dp else 8.dp,
-                shape = RoundedCornerShape(22.dp),
+                elevation = if (colors.isDark) 8.dp else 5.dp,
+                shape = RoundedCornerShape(14.dp),
                 ambientColor = colors.borderShadow,
                 spotColor = colors.borderShadow
             ),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (colors.isDark) colors.panelSurface else colors.cardElevated,
-        border = BorderStroke(1.dp, colors.borderHighlight)
+        border = BorderStroke(0.75.dp, colors.borderHighlight.copy(alpha = 0.75f))
     ) {
         Row(
             modifier = Modifier

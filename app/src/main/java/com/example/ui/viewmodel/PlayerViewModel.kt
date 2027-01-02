@@ -2,7 +2,6 @@ package com.example.ui.viewmodel
 
 import android.content.Context
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import coil.ImageLoader
@@ -16,6 +15,7 @@ import com.example.player.PlaybackProgress
 import com.example.player.PlayerUiState
 import com.example.player.SleepTimerOption
 import com.example.ui.theme.DefaultGlowDark
+import com.example.ui.theme.PiFlixCherry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -53,7 +53,7 @@ class PlayerViewModel(
     private val _glowColors = MutableStateFlow(
         ArtworkGlowColors(
             dominant = DefaultGlowDark,
-            accent = Color(0xFFC1121F)
+            accent = PiFlixCherry
         )
     )
     val glowColors: StateFlow<ArtworkGlowColors> = _glowColors.asStateFlow()
@@ -177,6 +177,8 @@ class PlayerViewModel(
         viewModelScope.launch {
             repository.toggleFavorite(tr.id).onSuccess { isFav ->
                 playerController.updateFavoriteStatus(tr.id, isFav)
+            }.onFailure {
+                _statusMessages.tryEmit("Could not update Favorites")
             }
         }
     }
@@ -186,7 +188,11 @@ class PlayerViewModel(
             repository.getSeedMix(trackId = track.id, mode = "vibe").onSuccess { tracks ->
                 if (tracks.isNotEmpty()) {
                     playerController.playQueue(tracks, startIndex = 0)
+                } else {
+                    _statusMessages.tryEmit("No similar songs found")
                 }
+            }.onFailure {
+                _statusMessages.tryEmit("Could not start Vibe queue")
             }
         }
     }
@@ -196,17 +202,28 @@ class PlayerViewModel(
             repository.getSeedMix(trackId = track.id, mode = "automix").onSuccess { tracks ->
                 if (tracks.isNotEmpty()) {
                     playerController.playQueue(tracks, startIndex = 0)
+                } else {
+                    _statusMessages.tryEmit("No Auto-Mix tracks found")
                 }
+            }.onFailure {
+                _statusMessages.tryEmit("Could not start Auto-Mix set")
             }
         }
     }
 
     fun saveQueueAsPlaylist(name: String) {
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            _statusMessages.tryEmit("Enter a playlist name")
+            return
+        }
         viewModelScope.launch {
             val trackIds = playerState.value.queue.map { it.id }
-            if (trackIds.isNotEmpty()) {
-                repository.createPlaylistFromQueue(name, trackIds)
-                _statusMessages.tryEmit("Saved queue as \"$name\"")
+            if (trackIds.isEmpty()) return@launch
+            repository.createPlaylistFromQueue(cleanName, trackIds).onSuccess { savedName ->
+                _statusMessages.tryEmit("Saved queue as \"$savedName\"")
+            }.onFailure { err ->
+                _statusMessages.tryEmit(err.localizedMessage ?: "Failed to save queue")
             }
         }
     }

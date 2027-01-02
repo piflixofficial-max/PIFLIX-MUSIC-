@@ -7,8 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,6 +20,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -99,11 +105,14 @@ import com.example.AppContainer
 import com.example.R
 import com.example.domain.model.Track
 import com.example.ui.components.FloatingPillNavigationBar
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.MotionTokens
 import com.example.ui.components.PiFlixIntroSplash
 import com.example.ui.components.PillTabSpec
 import com.example.ui.components.PushOverDrawerContainer
 import com.example.ui.components.QuickMenuAction
 import com.example.ui.components.TrackOptionsSheet
+import com.example.ui.components.sheetBackdropDepth
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.LibraryScreen
@@ -114,6 +123,11 @@ import com.example.ui.screens.PartyAndStatsScreen
 import com.example.ui.screens.PlaylistDetailScreen
 import com.example.ui.screens.PlaylistsScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.WidgetsGalleryScreen
+import com.example.WidgetDeepLink
+import com.example.widget.WidgetActions
+import com.example.widget.WidgetSnapshotStore
+import com.example.widget.WidgetUpdater
 import com.example.ui.theme.PiFlixMusicTheme
 import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.AuthUiState
@@ -144,6 +158,9 @@ data class PartyAndStatsRoute(
 @Serializable
 data object SettingsRoute
 
+@Serializable
+data object WidgetsGalleryRoute
+
 private data class RailTabItem(
     val pageIndex: Int,
     val labelRes: Int,
@@ -152,7 +169,11 @@ private data class RailTabItem(
 )
 
 @Composable
-fun PiFlixAppRoot(container: AppContainer) {
+fun PiFlixAppRoot(
+    container: AppContainer,
+    widgetDeepLink: WidgetDeepLink? = null,
+    onConsumeWidgetDeepLink: () -> Unit = {}
+) {
     val factory = remember(container) { PiFlixViewModelFactory(container) }
     val authVm: AuthViewModel = viewModel(factory = factory)
     val libraryVm: LibraryViewModel = viewModel(factory = factory)
@@ -164,13 +185,34 @@ fun PiFlixAppRoot(container: AppContainer) {
         initialValue = com.example.data.local.PlayerPreferences()
     )
     var showSplash by rememberSaveable { mutableStateOf(true) }
+    val reduceMotion = LocalReduceMotion.current
+    val isAuthedNow = authState is AuthUiState.Authenticated
+    var showAuthenticatedShell by remember { mutableStateOf(isAuthedNow) }
+    var wasUnauthenticated by remember { mutableStateOf(authState is AuthUiState.Unauthenticated) }
+
+    LaunchedEffect(authState, reduceMotion) {
+        when (authState) {
+            is AuthUiState.Unauthenticated -> {
+                wasUnauthenticated = true
+                showAuthenticatedShell = false
+            }
+            is AuthUiState.Authenticated -> {
+                if (wasUnauthenticated && !reduceMotion && !showAuthenticatedShell) {
+                    kotlinx.coroutines.delay(460L)
+                }
+                wasUnauthenticated = false
+                showAuthenticatedShell = true
+            }
+            is AuthUiState.Checking -> Unit
+        }
+    }
 
     PiFlixMusicTheme(darkTheme = prefs.isDarkTheme) {
         Box(modifier = Modifier.fillMaxSize()) {
             AnimatedContent(
-                targetState = authState is AuthUiState.Authenticated,
+                targetState = showAuthenticatedShell,
                 transitionSpec = {
-                    (fadeIn(tween(200, easing = FastOutSlowInEasing)) + slideInVertically(tween(200)) { it / 20 }) togetherWith
+                    (fadeIn(tween(220, easing = FastOutSlowInEasing)) + slideInVertically(tween(220)) { it / 20 }) togetherWith
                         fadeOut(tween(140))
                 },
                 label = "authShellSwitch"
@@ -192,9 +234,12 @@ fun PiFlixAppRoot(container: AppContainer) {
                         username = authed?.username ?: "Member",
                         isDarkTheme = prefs.isDarkTheme,
                         startInOfflineDownloads = authed?.startInOfflineDownloads == true,
+                        widgetDeepLink = widgetDeepLink,
+                        onConsumeWidgetDeepLink = onConsumeWidgetDeepLink,
                         libraryVm = libraryVm,
                         playerVm = playerVm,
                         partyStatsVm = partyStatsVm,
+                        onMarkOnline = { authVm.markOnline() },
                         onLogout = {
                             partyStatsVm.leaveParty()
                             playerVm.stopAndClear()
@@ -218,9 +263,12 @@ private fun AuthenticatedAppShell(
     username: String,
     isDarkTheme: Boolean,
     startInOfflineDownloads: Boolean,
+    widgetDeepLink: WidgetDeepLink?,
+    onConsumeWidgetDeepLink: () -> Unit,
     libraryVm: LibraryViewModel,
     playerVm: PlayerViewModel,
     partyStatsVm: PartyAndStatsViewModel,
+    onMarkOnline: () -> Unit,
     onLogout: () -> Unit
 ) {
     val context = LocalContext.current
@@ -295,12 +343,113 @@ private fun AuthenticatedAppShell(
     LaunchedEffect(Unit) {
         libraryVm.toastEvents.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
+
+    LaunchedEffect(statsState.stats) {
+        statsState.stats?.let { stats ->
+            WidgetSnapshotStore.saveStats(context, stats)
+            WidgetUpdater.updateAllWidgets(context)
+        }
+    }
+
+    LaunchedEffect(libraryState.tracks.size, libraryState.favoriteIds, libraryState.offlineIds) {
+        val liked = libraryState.tracks.filter { it.id in libraryState.favoriteIds }
+        val featured = (liked + libraryState.offlineTracks + libraryState.tracks).distinctBy { it.id }.take(4)
+        WidgetSnapshotStore.saveLibrarySnapshot(
+            context = context,
+            totalTracks = libraryState.tracks.size.coerceAtLeast(libraryState.offlineIds.size),
+            likedCount = libraryState.favoriteIds.size,
+            offlineCount = libraryState.offlineIds.size,
+            featuredTracks = featured
+        )
+        WidgetUpdater.updateAllWidgets(context)
+    }
+
+    LaunchedEffect(widgetDeepLink, libraryState.tracks) {
+        val link = widgetDeepLink ?: return@LaunchedEffect
+        val targetTrack = link.trackId?.let { tid ->
+            libraryState.tracks.firstOrNull { it.id == tid }
+                ?: libraryState.offlineTracks.firstOrNull { it.id == tid }
+        }
+        if (link.trackId != null && targetTrack == null && libraryState.isLoading) {
+            return@LaunchedEffect
+        }
+        if (targetTrack != null) {
+            val ctxList = if (libraryState.tracks.isNotEmpty()) libraryState.tracks else libraryState.offlineTracks
+            libraryVm.playTrackInList(targetTrack, ctxList)
+            nowPlayingExpanded = true
+        } else {
+            when (link.destination) {
+                WidgetActions.DEST_HOME -> {
+                    nowPlayingExpanded = false
+                    navController.popBackStack(MainTabsRoute, inclusive = false)
+                    pagerState.animateScrollToPage(0)
+                }
+                WidgetActions.DEST_LIBRARY -> {
+                    nowPlayingExpanded = false
+                    navController.popBackStack(MainTabsRoute, inclusive = false)
+                    libraryVm.updateFilter(LibraryFilter.ALL)
+                    pagerState.animateScrollToPage(1)
+                }
+                WidgetActions.DEST_LIBRARY_SEARCH -> {
+                    nowPlayingExpanded = false
+                    navController.popBackStack(MainTabsRoute, inclusive = false)
+                    libraryVm.updateFilter(LibraryFilter.ALL)
+                    pagerState.animateScrollToPage(1)
+                    focusSearchNonce++
+                }
+                WidgetActions.DEST_LIBRARY_LIKED -> {
+                    nowPlayingExpanded = false
+                    navController.popBackStack(MainTabsRoute, inclusive = false)
+                    libraryVm.updateFilter(LibraryFilter.LIKED)
+                    pagerState.animateScrollToPage(1)
+                }
+                WidgetActions.DEST_DOWNLOADS -> {
+                    nowPlayingExpanded = false
+                    navController.popBackStack(MainTabsRoute, inclusive = false)
+                    pagerState.animateScrollToPage(3)
+                }
+                WidgetActions.DEST_STATS -> {
+                    nowPlayingExpanded = false
+                    navController.navigate(PartyAndStatsRoute(initialTab = 0))
+                }
+                WidgetActions.DEST_SETTINGS -> {
+                    nowPlayingExpanded = false
+                    navController.navigate(SettingsRoute)
+                }
+                WidgetActions.DEST_SHUFFLE_ALL -> {
+                    val pool = if (libraryState.tracks.isNotEmpty()) libraryState.tracks else libraryState.offlineTracks
+                    if (pool.isNotEmpty()) {
+                        libraryVm.playAll(pool, shuffle = true)
+                        nowPlayingExpanded = true
+                    } else {
+                        navController.popBackStack(MainTabsRoute, inclusive = false)
+                        pagerState.animateScrollToPage(1)
+                    }
+                }
+                WidgetActions.DEST_NOW_PLAYING -> {
+                    if (playerState.currentTrack != null) {
+                        nowPlayingExpanded = true
+                    } else {
+                        navController.popBackStack(MainTabsRoute, inclusive = false)
+                        pagerState.animateScrollToPage(0)
+                    }
+                }
+            }
+        }
+        onConsumeWidgetDeepLink()
+    }
     LaunchedEffect(Unit) {
         playerVm.statusMessages.collect { msg -> snackbarHostState.showSnackbar(msg) }
     }
 
     LaunchedEffect(pagerState.currentPage) {
         isNavCondensed = false
+    }
+
+    LaunchedEffect(libraryState.isOfflineFallback, startInOfflineDownloads) {
+        if (startInOfflineDownloads && !libraryState.isOfflineFallback && !libraryState.isLoading) {
+            onMarkOnline()
+        }
     }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -618,6 +767,21 @@ private fun AuthenticatedAppShell(
         { openSettings() }
     }
 
+    val reduceMotion = LocalReduceMotion.current
+    var sheetDragFraction by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playerState.currentTrack?.id) {
+        if (playerState.currentTrack == null && nowPlayingExpanded) {
+            sheetDragFraction = 0f
+            nowPlayingExpanded = false
+        }
+    }
+    val sheetExpansion by animateFloatAsState(
+        targetValue = if (nowPlayingExpanded && playerState.currentTrack != null) 1f else 0f,
+        animationSpec = if (reduceMotion) tween(MotionTokens.ReducedFadeMs) else MotionTokens.SheetSpring,
+        label = "nowPlayingSheetExpansion"
+    )
+    val effectiveDepth = (sheetExpansion * (1f - sheetDragFraction.coerceIn(0f, 1f))).coerceIn(0f, 1f)
+
     PushOverDrawerContainer(
         isOpen = drawerOpen,
         username = username,
@@ -637,11 +801,20 @@ private fun AuthenticatedAppShell(
         onRefresh = onRefreshLambda,
         onLogout = onLogout
     ) {
-        BoxWithConstraints(
+        @OptIn(ExperimentalSharedTransitionApi::class)
+        SharedTransitionLayout(
             modifier = Modifier
                 .fillMaxSize()
-                .background(colors.canvasBg)
+                .background(if (colors.isDark) Color.Black else colors.canvasBg)
         ) {
+            val sharedTransitionScope = this
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .sheetBackdropDepth(effectiveDepth, reduceMotion)
+                    .clip(RoundedCornerShape(if (reduceMotion) 0.dp else (18f * effectiveDepth).dp))
+                    .background(colors.canvasBg)
+            ) {
             val isWide = maxWidth >= 600.dp
             val navBarBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             val hasMiniPlayer = playerState.currentTrack != null
@@ -701,20 +874,24 @@ private fun AuthenticatedAppShell(
                             navController = navController,
                             startDestination = MainTabsRoute,
                             enterTransition = {
-                                slideInHorizontally(tween(170, easing = FastOutSlowInEasing)) { it / 6 } +
-                                    fadeIn(tween(140, easing = FastOutSlowInEasing))
+                                if (reduceMotion) fadeIn(tween(MotionTokens.ReducedFadeMs))
+                                else slideInHorizontally(MotionTokens.NavOffsetSpring) { it / 5 } +
+                                    fadeIn(tween(180, easing = FastOutSlowInEasing))
                             },
                             exitTransition = {
-                                slideOutHorizontally(tween(110, easing = FastOutSlowInEasing)) { -it / 7 } +
-                                    fadeOut(tween(100, easing = FastOutSlowInEasing))
+                                if (reduceMotion) fadeOut(tween(MotionTokens.ReducedFadeMs))
+                                else slideOutHorizontally(MotionTokens.NavOffsetSpring) { -it / 6 } +
+                                    fadeOut(tween(130, easing = FastOutSlowInEasing))
                             },
                             popEnterTransition = {
-                                slideInHorizontally(tween(170, easing = FastOutSlowInEasing)) { -it / 7 } +
-                                    fadeIn(tween(140, easing = FastOutSlowInEasing))
+                                if (reduceMotion) fadeIn(tween(MotionTokens.ReducedFadeMs))
+                                else slideInHorizontally(MotionTokens.NavOffsetSpring) { -it / 6 } +
+                                    fadeIn(tween(180, easing = FastOutSlowInEasing))
                             },
                             popExitTransition = {
-                                slideOutHorizontally(tween(120, easing = FastOutSlowInEasing)) { it / 5 } +
-                                    fadeOut(tween(100, easing = FastOutSlowInEasing))
+                                if (reduceMotion) fadeOut(tween(MotionTokens.ReducedFadeMs))
+                                else slideOutHorizontally(MotionTokens.NavOffsetSpring) { it / 4 } +
+                                    fadeOut(tween(140, easing = FastOutSlowInEasing))
                             },
                             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize()
                         ) {
@@ -727,17 +904,22 @@ private fun AuthenticatedAppShell(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .graphicsLayer {
-                                                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
-                                                if (pageOffset > 0.002f) {
-                                                    val pScale = 1f - (pageOffset * 0.03f)
-                                                    val pAlpha = 1f - (pageOffset * 0.16f)
-                                                    scaleX = pScale
-                                                    scaleY = pScale
-                                                    alpha = pAlpha
-                                                } else {
-                                                    scaleX = 1f
-                                                    scaleY = 1f
-                                                    alpha = 1f
+                                                if (!reduceMotion) {
+                                                    val rawOffset = (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                                                    val absOffset = rawOffset.absoluteValue.coerceIn(0f, 1f)
+                                                    if (absOffset > 0.002f) {
+                                                        val pScale = 1f - (absOffset * 0.036f)
+                                                        val pAlpha = 1f - (absOffset * 0.20f)
+                                                        scaleX = pScale
+                                                        scaleY = pScale
+                                                        alpha = pAlpha
+                                                        translationX = rawOffset * 18f
+                                                    } else {
+                                                        scaleX = 1f
+                                                        scaleY = 1f
+                                                        alpha = 1f
+                                                        translationX = 0f
+                                                    }
                                                 }
                                             }
                                     ) {
@@ -748,14 +930,12 @@ private fun AuthenticatedAppShell(
                                                 currentTrackId = playerState.currentTrack?.id,
                                                 favoriteIds = libraryState.favoriteIds,
                                                 offlineIds = libraryState.offlineIds,
-                                                stats = statsState.stats,
                                                 downloads = libraryState.downloads,
                                                 isDarkTheme = isDarkTheme,
                                                 imageLoader = container.networkModule.imageLoader,
                                                 bottomContentPadding = contentBottomPadding,
                                                 onToggleTheme = onToggleThemeLambda,
                                                 onRefresh = onRefreshLambda,
-                                                onLogout = onLogout,
                                                 onOpenDrawer = onOpenDrawerLambda,
                                                 onScrollCondenseChange = {
                                                     if (pagerState.currentPage == 0) isNavCondensed = it
@@ -974,7 +1154,26 @@ private fun AuthenticatedAppShell(
                                     onSmartPrecacheChange = { enabled ->
                                         scope.launch { container.settingsDataStore.setSmartPrecacheNext(enabled) }
                                     },
-                                    onToggleTheme = onToggleThemeLambda
+                                    onToggleTheme = onToggleThemeLambda,
+                                    onOpenWidgets = { navController.navigate(WidgetsGalleryRoute) }
+                                )
+                            }
+
+                            composable<WidgetsGalleryRoute> {
+                                val progress by playerVm.playbackProgress.collectAsStateWithLifecycle()
+                                WidgetsGalleryScreen(
+                                    playerState = playerState,
+                                    progressState = progress,
+                                    libraryState = libraryState,
+                                    statsState = statsState,
+                                    imageLoader = container.networkModule.imageLoader,
+                                    bottomContentPadding = contentBottomPadding,
+                                    onBack = { navController.popBackStack() },
+                                    onOpenDrawer = onOpenDrawerLambda,
+                                    onScrollCondenseChange = { isNavCondensed = it },
+                                    onPinResultMessage = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
                                 )
                             }
                         }
@@ -1009,16 +1208,23 @@ private fun AuthenticatedAppShell(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                         androidx.compose.animation.AnimatedVisibility(
-                            visible = playerState.currentTrack != null && !menuExpanded,
-                            enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 2 },
-                            exit = fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 }
+                            visible = playerState.currentTrack != null && !menuExpanded && !nowPlayingExpanded,
+                            enter = if (reduceMotion) fadeIn(tween(MotionTokens.ReducedFadeMs))
+                            else fadeIn(tween(180)) + slideInVertically(MotionTokens.SheetOffsetSpring) { it / 2 },
+                            exit = if (reduceMotion) fadeOut(tween(MotionTokens.ReducedFadeMs))
+                            else fadeOut(tween(140)) + slideOutVertically(MotionTokens.SheetOffsetSpring) { it / 2 }
                         ) {
                             MiniPlayerBar(
                                 playerState = playerState,
                                 progressFlow = playerVm.playbackProgress,
                                 imageLoader = container.networkModule.imageLoader,
                                 glowColors = glowColors,
-                                onExpand = { nowPlayingExpanded = true },
+                                sharedTransitionScope = if (reduceMotion) null else sharedTransitionScope,
+                                animatedVisibilityScope = if (reduceMotion) null else this,
+                                onExpand = {
+                                    sheetDragFraction = 0f
+                                    nowPlayingExpanded = true
+                                },
                                 onTogglePlayPause = { playerVm.togglePlayPause() },
                                 onSkipNext = { playerVm.skipToNext() },
                                 onToggleFavorite = { playerVm.toggleCurrentFavorite() },
@@ -1053,10 +1259,12 @@ private fun AuthenticatedAppShell(
 
             androidx.compose.animation.AnimatedVisibility(
                 visible = nowPlayingExpanded && playerState.currentTrack != null,
-                enter = slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it } +
-                    fadeIn(tween(200, easing = FastOutSlowInEasing)),
-                exit = slideOutVertically(tween(170, easing = FastOutSlowInEasing)) { it } +
-                    fadeOut(tween(140, easing = FastOutSlowInEasing))
+                enter = if (reduceMotion) fadeIn(tween(MotionTokens.ReducedFadeMs))
+                else slideInVertically(MotionTokens.SheetOffsetSpring) { (it * 0.92f).toInt() } +
+                    fadeIn(tween(220, easing = FastOutSlowInEasing)),
+                exit = if (reduceMotion) fadeOut(tween(MotionTokens.ReducedFadeMs))
+                else slideOutVertically(MotionTokens.SheetOffsetSpring) { it } +
+                    fadeOut(tween(180, easing = FastOutSlowInEasing))
             ) {
                 NowPlayingOverlay(
                     playerState = playerState,
@@ -1064,7 +1272,13 @@ private fun AuthenticatedAppShell(
                     lyricsState = lyricsState,
                     glowColors = glowColors,
                     imageLoader = container.networkModule.imageLoader,
-                    onCollapse = { nowPlayingExpanded = false },
+                    sharedTransitionScope = if (reduceMotion) null else sharedTransitionScope,
+                    animatedVisibilityScope = if (reduceMotion) null else this,
+                    onDragDismissFraction = { frac -> sheetDragFraction = frac },
+                    onCollapse = {
+                        sheetDragFraction = 0f
+                        nowPlayingExpanded = false
+                    },
                     onTogglePlayPause = { playerVm.togglePlayPause() },
                     onSeekTo = { playerVm.seekTo(it) },
                     onSkipNext = { playerVm.skipToNext() },
@@ -1079,6 +1293,7 @@ private fun AuthenticatedAppShell(
                     },
                     onStartParty = { tr ->
                         partyStatsVm.startPartyFromTrack(tr, playerVm.playbackProgress.value.positionMs / 1000.0)
+                        sheetDragFraction = 0f
                         nowPlayingExpanded = false
                         openPartyOrStats(1)
                     },
@@ -1090,6 +1305,7 @@ private fun AuthenticatedAppShell(
                     onClearUpcoming = { playerVm.clearUpcomingQueue() },
                     onSaveQueueAsPlaylist = { playerVm.saveQueueAsPlaylist(it) }
                 )
+            }
             }
         }
     }

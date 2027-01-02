@@ -44,13 +44,22 @@ object PiFlixConfig {
     const val COOKIE_SESSION_SENTINEL = "__cookie_session__"
 
     fun resolveUrl(path: String?): String? {
-        if (path.isNullOrBlank()) return null
-        return if (path.startsWith("http://") || path.startsWith("https://") || path.startsWith("file://")) {
-            path
-        } else if (path.startsWith("/")) {
-            "$BASE_URL$path"
-        } else {
-            "$BASE_URL_SLASH$path"
+        val raw = path?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+        return when {
+            raw.startsWith("https://", ignoreCase = true) -> raw
+            raw.startsWith("http://", ignoreCase = true) -> {
+                val upgraded = "https://" + raw.removePrefix(raw.substring(0, 7))
+                if (upgraded.startsWith("$BASE_URL/", ignoreCase = true) ||
+                    upgraded.equals(BASE_URL, ignoreCase = true)
+                ) upgraded else null
+            }
+            raw.startsWith("file://", ignoreCase = true) -> {
+                if (raw.contains("..")) null else raw
+            }
+            raw.startsWith("/") -> "$BASE_URL$raw"
+            raw.contains("://") -> null
+            else -> "$BASE_URL_SLASH$raw"
         }
     }
 
@@ -198,7 +207,10 @@ class NetworkModule(
 
     private val controlledCookieJar = object : CookieJar {
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            if (cookieSessionActive.get() && url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) {
+            if (cookieSessionActive.get() &&
+                url.isHttps &&
+                url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)
+            ) {
                 val now = System.currentTimeMillis()
                 cookies.forEach { c ->
                     val key = "${c.domain}|${c.path}|${c.name}"
@@ -217,6 +229,7 @@ class NetworkModule(
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
             val path = url.encodedPath
             if (!cookieSessionActive.get() ||
+                !url.isHttps ||
                 isAuthEndpointPath(path) ||
                 !url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)
             ) {
@@ -230,7 +243,8 @@ class NetworkModule(
     private val authInterceptor = Interceptor { chain ->
         val original = chain.request()
         val isProbeRequest = original.header(PROBE_HEADER) != null
-        val isTargetHost = original.url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)
+        val isTargetHost = original.url.isHttps &&
+            original.url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)
         val path = original.url.encodedPath
         val isAuthRequest = isTargetHost && isAuthEndpointPath(path)
         val isMediaAssetPath = path.startsWith("/api/stream/") || path.startsWith("/api/poster/")
@@ -357,6 +371,7 @@ class NetworkModule(
         val jarCookies = ConcurrentHashMap<String, Cookie>()
         val tempJar = object : CookieJar {
             override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
+                if (!url.isHttps || !url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) return
                 val now = System.currentTimeMillis()
                 cookies.forEach { c ->
                     val key = "${c.domain}|${c.path}|${c.name}"
@@ -369,12 +384,21 @@ class NetworkModule(
             }
 
             override fun loadForRequest(url: HttpUrl): List<Cookie> {
+                if (!url.isHttps || !url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) return emptyList()
                 val now = System.currentTimeMillis()
                 return jarCookies.values.filter { it.expiresAt >= now && it.matches(url) }
             }
         }
+        val sameHostInterceptor = Interceptor { chain ->
+            val req = chain.request()
+            if (!req.url.isHttps || !req.url.host.equals(PiFlixConfig.BASE_HOST, ignoreCase = true)) {
+                throw IOException("Blocked unexpected host redirect")
+            }
+            chain.proceed(req)
+        }
         val client = baseAuthlessClient.newBuilder()
             .cookieJar(tempJar)
+            .addNetworkInterceptor(sameHostInterceptor)
             .build()
         return client to jarCookies
     }
@@ -421,7 +445,9 @@ class NetworkModule(
         password: String,
         baseUrl: String = PiFlixConfig.BASE_URL
     ): CsrfLoginOutcome {
-        val cleanBase = baseUrl.trimEnd('/')
+        val cleanBase = PiFlixConfig.BASE_URL.takeIf {
+            baseUrl.trimEnd('/').equals(PiFlixConfig.BASE_URL, ignoreCase = true)
+        } ?: PiFlixConfig.BASE_URL
         val (csrfClient, jarCookies) = newTempCookieClient()
 
         return try {
@@ -593,7 +619,9 @@ class NetworkModule(
     }
 
     fun registerUser(username: String, password: String, baseUrl: String = PiFlixConfig.BASE_URL): Pair<Boolean, String?> {
-        val cleanBase = baseUrl.trimEnd('/')
+        val cleanBase = PiFlixConfig.BASE_URL.takeIf {
+            baseUrl.trimEnd('/').equals(PiFlixConfig.BASE_URL, ignoreCase = true)
+        } ?: PiFlixConfig.BASE_URL
         val (client, jarCookies) = newTempCookieClient()
 
         return try {
@@ -643,7 +671,9 @@ class NetworkModule(
     }
 
     fun requestPasswordReset(username: String, baseUrl: String = PiFlixConfig.BASE_URL): Pair<Boolean, String?> {
-        val cleanBase = baseUrl.trimEnd('/')
+        val cleanBase = PiFlixConfig.BASE_URL.takeIf {
+            baseUrl.trimEnd('/').equals(PiFlixConfig.BASE_URL, ignoreCase = true)
+        } ?: PiFlixConfig.BASE_URL
         val (client, jarCookies) = newTempCookieClient()
 
         return try {
@@ -855,16 +885,23 @@ class NetworkModule(
             defaultHost: String = PiFlixConfig.BASE_HOST
         ): List<Cookie> {
             if (raw.isBlank()) return emptyList()
+            val now = System.currentTimeMillis()
+            val expectedHost = defaultHost.lowercase()
             return runCatching {
                 val items = cookieListAdapter.fromJson(raw).orEmpty()
                 items.mapNotNull { item ->
+                    if (item.expiresAt < now || item.name.isBlank() || item.value.isBlank()) {
+                        return@mapNotNull null
+                    }
+                    val domain = item.domain.ifBlank { defaultHost }.lowercase()
+                    val isAllowedDomain = domain == expectedHost || domain.endsWith(".$expectedHost")
+                    if (!isAllowedDomain) return@mapNotNull null
                     runCatching {
                         val builder = Cookie.Builder()
                             .name(item.name)
                             .value(item.value)
                             .path(item.path.ifBlank { "/" })
                             .expiresAt(item.expiresAt)
-                        val domain = item.domain.ifBlank { defaultHost }
                         if (item.hostOnly) builder.hostOnlyDomain(domain) else builder.domain(domain)
                         if (item.secure) builder.secure()
                         if (item.httpOnly) builder.httpOnly()

@@ -21,7 +21,6 @@ import com.example.domain.model.SmartMix
 import com.example.domain.model.Track
 import com.example.domain.model.UserPlaylist
 import com.google.common.collect.ImmutableList
-import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -118,11 +117,13 @@ class CarLibrarySessionCallback(
             }
             val paged = paginate(items, page, pageSize)
             LibraryResult.ofItemList(ImmutableList.copyOf(paged), params)
-        } catch (t: Throwable) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Throwable) {
             errorResult(
                 SessionError(
                     SessionError.ERROR_IO,
-                    t.message ?: context.getString(R.string.car_load_error)
+                    context.getString(R.string.car_load_error)
                 ),
                 params
             )

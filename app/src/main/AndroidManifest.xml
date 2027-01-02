@@ -75,6 +75,126 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/piflix_music_widget_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixVerticalNavWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_vnav_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_vertical_nav_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixMixesWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_mixes_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_mixes_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixDialWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_dial_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_dial_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixPreferencesWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_prefs_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_preferences_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixQueuePillWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_queue_pill_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_queue_pill_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixWaveformWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_wave_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_waveform_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixStatsWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_stats_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_stats_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixFavoritesWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_fav_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_favorites_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixAudioStatusWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_audio_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_audio_status_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PiFlixHeroCardWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_hero_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/piflix_hero_card_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

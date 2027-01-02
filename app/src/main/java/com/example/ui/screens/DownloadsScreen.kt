@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -94,7 +93,6 @@ fun DownloadsScreen(
     ) {
         CollapsingTopChrome(
             compactTitle = stringResource(R.string.module_downloads),
-            badgeText = "${offlineTracks.size} SAVED",
             listState = listState,
             onOpenDrawer = onOpenDrawer
         )
@@ -108,19 +106,20 @@ fun DownloadsScreen(
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
-                top = 6.dp,
+                top = 4.dp,
                 bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             item(key = "dl_header") {
                 AnimatedEntranceItem(index = 0) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(
+                        modifier = Modifier.padding(bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         CollapsingLargeEditorialTitle(
                             title = stringResource(R.string.module_downloads),
-                            eyebrow = stringResource(R.string.module_downloads_sub).uppercase(),
-                            trailingBadge = "${offlineTracks.size} SAVED",
-                            badgeAccent = colors.accentGreen,
+                            eyebrow = "${offlineTracks.size} saved for offline",
                             listState = listState
                         )
                         if (offlineTracks.isNotEmpty()) {
@@ -135,7 +134,7 @@ fun DownloadsScreen(
                                         contentColor = Color.White
                                     ),
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .defaultMinSize(minHeight = 48.dp)
@@ -144,7 +143,7 @@ fun DownloadsScreen(
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Play Offline",
+                                        text = "Play",
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -157,7 +156,7 @@ fun DownloadsScreen(
                                         contentColor = colors.textPrimary
                                     ),
                                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .defaultMinSize(minHeight = 48.dp)
@@ -166,7 +165,7 @@ fun DownloadsScreen(
                                     Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = "Shuffle Offline",
+                                        text = "Shuffle",
                                         style = MaterialTheme.typography.labelLarge,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -180,8 +179,10 @@ fun DownloadsScreen(
 
             item(key = "dl_smart_settings") {
                 ClayPanel(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 18.dp),
+                    shape = RoundedCornerShape(14.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -194,13 +195,16 @@ fun DownloadsScreen(
                             Icon(
                                 imageVector = Icons.Default.Wifi,
                                 contentDescription = null,
-                                tint = colors.accentCopperBright,
-                                modifier = Modifier.size(18.dp)
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "SMART OFFLINE",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                color = colors.accentCopperBright
+                                text = "Offline Settings",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = colors.textPrimary
                             )
                         }
                         Row(
@@ -324,7 +328,7 @@ fun DownloadsScreen(
                     AnimatedEntranceItem(index = 1) {
                         ClayPanel(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -332,12 +336,14 @@ fun DownloadsScreen(
                                     .padding(32.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.DownloadDone,
-                                    contentDescription = null,
-                                    tint = colors.accentCopperBright,
-                                    modifier = Modifier.size(44.dp)
-                                )
+                                com.example.ui.components.AmbientBreathingBox {
+                                    Icon(
+                                        imageVector = Icons.Default.DownloadDone,
+                                        contentDescription = null,
+                                        tint = colors.accentCopperBright,
+                                        modifier = Modifier.size(44.dp)
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
                                     text = "No offline tracks saved yet",
@@ -357,7 +363,7 @@ fun DownloadsScreen(
                     }
                 }
             } else {
-                itemsIndexed(offlineTracks, key = { _, t -> "dl_${t.id}" }) { idx, track ->
+                itemsIndexed(offlineTracks, key = { _, t -> "dl_${t.id}" }, contentType = { _, _ -> "download_track_item" }) { idx, track ->
                     TrackRowItem(
                         index = idx,
                         track = track,

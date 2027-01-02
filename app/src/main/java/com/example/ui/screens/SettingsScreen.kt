@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,10 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -39,10 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -84,7 +84,8 @@ fun SettingsScreen(
     onSleepTimerSelect: (SleepTimerOption) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onSmartPrecacheChange: (Boolean) -> Unit,
-    onToggleTheme: () -> Unit
+    onToggleTheme: () -> Unit,
+    onOpenWidgets: () -> Unit = {}
 ) {
     val colors = PiFlixTheme.colors
     val prefs = playerState.preferences
@@ -114,18 +115,6 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(colors.canvasBg)
-                .drawBehind {
-                    val ringAlpha = if (colors.isDark) 0.12f else 0.16f
-                    val origin = Offset(size.width * 0.86f, size.height * 0.08f)
-                    for (i in 0..2) {
-                        drawCircle(
-                            color = colors.borderHighlight.copy(alpha = ringAlpha * (1f - i * 0.28f)),
-                            radius = size.minDimension * (0.22f + i * 0.12f),
-                            center = origin,
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-                    }
-                }
         ) {
             CollapsingTopChrome(
                 compactTitle = stringResource(R.string.module_settings),
@@ -147,18 +136,16 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 6.dp,
+                    top = 4.dp,
                     bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "settings_header") {
                     AnimatedEntranceItem(index = 0) {
                         CollapsingLargeEditorialTitle(
                             title = stringResource(R.string.module_settings),
-                            eyebrow = stringResource(R.string.module_settings_sub).uppercase(),
-                            trailingBadge = if (prefs.automixEnabled) stringResource(R.string.automix_badge) else null,
-                            badgeAccent = colors.accentCopperBright,
+                            eyebrow = stringResource(R.string.module_settings_sub),
                             listState = listState
                         )
                     }
@@ -168,7 +155,7 @@ fun SettingsScreen(
                     AnimatedEntranceItem(index = 1) {
                         ClayPanel(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -240,7 +227,7 @@ fun SettingsScreen(
                     AnimatedEntranceItem(index = 2) {
                         ClayPanel(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -248,8 +235,8 @@ fun SettingsScreen(
                             ) {
                                 SettingsSectionHeader(
                                     icon = Icons.Default.GraphicEq,
-                                    title = stringResource(R.string.audio_eq_title).uppercase(),
-                                    accent = colors.accentCopperBright
+                                    title = stringResource(R.string.audio_eq_title),
+                                    accent = colors.textMuted
                                 )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -274,13 +261,13 @@ fun SettingsScreen(
                                     }
                                 }
                                 Spacer(Modifier.height(2.dp))
-                                EqBandSlider("LOW (60Hz)", prefs.eqBassDb) {
+                                EqBandSlider("Low · 60Hz", prefs.eqBassDb) {
                                     onEqChange(it, prefs.eqMidDb, prefs.eqTrebleDb)
                                 }
-                                EqBandSlider("MID (1kHz)", prefs.eqMidDb) {
+                                EqBandSlider("Mid · 1kHz", prefs.eqMidDb) {
                                     onEqChange(prefs.eqBassDb, it, prefs.eqTrebleDb)
                                 }
-                                EqBandSlider("HIGH (12kHz)", prefs.eqTrebleDb) {
+                                EqBandSlider("High · 12kHz", prefs.eqTrebleDb) {
                                     onEqChange(prefs.eqBassDb, prefs.eqMidDb, it)
                                 }
                             }
@@ -292,7 +279,7 @@ fun SettingsScreen(
                     AnimatedEntranceItem(index = 3) {
                         ClayPanel(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -305,8 +292,8 @@ fun SettingsScreen(
                                 ) {
                                     SettingsSectionHeader(
                                         icon = Icons.Default.Timer,
-                                        title = stringResource(R.string.audio_sleep_title).uppercase(),
-                                        accent = colors.accentGreen
+                                        title = stringResource(R.string.audio_sleep_title),
+                                        accent = colors.textMuted
                                     )
                                     if (playerState.sleepRemainingMs > 0L) {
                                         TerminalBadge(
@@ -343,7 +330,7 @@ fun SettingsScreen(
                     AnimatedEntranceItem(index = 4) {
                         ClayPanel(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -352,7 +339,7 @@ fun SettingsScreen(
                                 SettingsSectionHeader(
                                     icon = Icons.Default.Wifi,
                                     title = stringResource(R.string.settings_offline_section),
-                                    accent = colors.accentCopperBright
+                                    accent = colors.textMuted
                                 )
                                 SettingsSwitchRow(
                                     title = stringResource(R.string.settings_wifi_title),
@@ -390,7 +377,7 @@ fun SettingsScreen(
                     AnimatedEntranceItem(index = 5) {
                         ClayPanel(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp)
+                            shape = RoundedCornerShape(14.dp)
                         ) {
                             Column(
                                 modifier = Modifier.padding(16.dp),
@@ -429,6 +416,55 @@ fun SettingsScreen(
                                         modifier = Modifier.testTag("settings_theme_switch")
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "settings_widgets") {
+                    AnimatedEntranceItem(index = 6) {
+                        ClayPanel(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenWidgets)
+                                .testTag("settings_open_widgets"),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 64.dp)
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Widgets,
+                                    contentDescription = null,
+                                    tint = colors.accentCrimson,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.settings_widgets_title),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_widgets_sub),
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.sp),
+                                        color = colors.textMuted
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(20.dp)
+                                )
                             }
                         }
                     }

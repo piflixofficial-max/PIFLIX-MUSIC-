@@ -18,7 +18,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,7 +57,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -96,14 +95,13 @@ import com.example.ui.components.SwipeBackAnywhereContainer
 import com.example.ui.components.TerminalBadge
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackRowSkeleton
-import com.example.ui.components.fadingHorizontalEdges
 import com.example.ui.components.rememberScrollCondenseState
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.PiFlixTheme
+import com.example.ui.theme.StatsSlateSlice
 import com.example.ui.viewmodel.StatsPeriod
 import com.example.ui.viewmodel.StatsUiState
 import com.example.ui.viewmodel.WatchPartyUiState
-import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -262,9 +260,9 @@ fun PartyAndStatsScreen(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = "LISTENING ANALYTICS · ${statsState.period.label.uppercase(Locale.US)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.accentCopperBright
+                                        text = "Listening · ${statsState.period.label}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.textMuted
                                     )
                                 }
                             }
@@ -274,9 +272,7 @@ fun PartyAndStatsScreen(
                             AnimatedEntranceItem(index = 1) {
                                 val periodScrollState = rememberScrollState()
                                 Row(
-                                    modifier = Modifier
-                                        .fadingHorizontalEdges(periodScrollState)
-                                        .horizontalScroll(periodScrollState),
+                                    modifier = Modifier.horizontalScroll(periodScrollState),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     StatsPeriod.entries.forEach { period ->
@@ -315,7 +311,7 @@ fun PartyAndStatsScreen(
                             item(key = "stats_loading") {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     StatsCardSkeleton()
-                                    repeat(3) { TrackRowSkeleton() }
+                                    repeat(3) { i -> TrackRowSkeleton(index = i) }
                                 }
                             }
                         } else {
@@ -373,46 +369,41 @@ fun PartyAndStatsScreen(
                                     AnimatedEntranceItem(index = 3) {
                                         Text(
                                             text = stringResource(R.string.top_songs_header),
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = colors.accentCrimson
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            color = colors.textPrimary,
+                                            modifier = Modifier.padding(top = 6.dp)
                                         )
                                     }
                                 }
-                                itemsIndexed(stats.songs, key = { _, s -> "song_${s.id}" }) { idx, song ->
+                                itemsIndexed(stats.songs, key = { _, s -> "song_${s.id}" }, contentType = { _, _ -> "stat_song_row" }) { idx, song ->
                                     AnimatedEntranceItem(
                                         index = idx.coerceAtMost(6),
                                         modifier = Modifier.animateItem()
                                     ) {
-                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
                                             Row(
-                                                modifier = Modifier.padding(12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 10.dp, horizontal = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(CircleShape)
-                                                        .background(colors.cardElevated)
-                                                        .border(1.dp, colors.borderHighlight, CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = String.format(Locale.US, "%02d", idx + 1),
-                                                        style = MaterialTheme.typography.labelMedium.copy(
-                                                            fontFamily = MonoFontFamily,
-                                                            fontWeight = FontWeight.Bold
-                                                        ),
-                                                        color = colors.accentCrimson
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Text(
+                                                    text = (idx + 1).toString(),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = MonoFontFamily,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Medium
+                                                    ),
+                                                    color = if (idx < 3) colors.accentCrimson else colors.textDim,
+                                                    modifier = Modifier.width(28.dp)
+                                                )
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
                                                         text = song.title,
-                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontSize = 15.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        ),
                                                         color = colors.textPrimary,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
@@ -425,9 +416,21 @@ fun PartyAndStatsScreen(
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                TerminalBadge(text = "${song.plays} PLAYS", accent = colors.accentCopperBright)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Text(
+                                                    text = "${song.plays} plays",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = MonoFontFamily,
+                                                        fontSize = 12.sp
+                                                    ),
+                                                    color = colors.textMuted
+                                                )
                                             }
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 32.dp),
+                                                thickness = 0.5.dp,
+                                                color = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.55f else 0.40f)
+                                            )
                                         }
                                     }
                                 }
@@ -436,59 +439,66 @@ fun PartyAndStatsScreen(
                                     AnimatedEntranceItem(index = 4) {
                                         Text(
                                             text = stringResource(R.string.top_artists_header),
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = colors.accentCopperBright
+                                            style = MaterialTheme.typography.headlineMedium,
+                                            color = colors.textPrimary,
+                                            modifier = Modifier.padding(top = 12.dp)
                                         )
                                     }
                                 }
-                                itemsIndexed(stats.artists, key = { idx, a -> "art_${a.artist}_$idx" }) { idx, art ->
+                                itemsIndexed(stats.artists, key = { idx, a -> "art_${a.artist}_$idx" }, contentType = { _, _ -> "stat_artist_row" }) { idx, art ->
                                     AnimatedEntranceItem(
                                         index = idx.coerceAtMost(6),
                                         modifier = Modifier.animateItem()
                                     ) {
-                                        ClayPanel(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
                                             Row(
-                                                modifier = Modifier.padding(12.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 10.dp, horizontal = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(34.dp)
-                                                        .clip(CircleShape)
-                                                        .background(colors.cardElevated)
-                                                        .border(1.dp, colors.borderHighlight, CircleShape),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = String.format(Locale.US, "%02d", idx + 1),
-                                                        style = MaterialTheme.typography.labelMedium.copy(
-                                                            fontFamily = MonoFontFamily,
-                                                            fontWeight = FontWeight.Bold
-                                                        ),
-                                                        color = colors.accentCopperBright
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Text(
+                                                    text = (idx + 1).toString(),
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = MonoFontFamily,
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.Medium
+                                                    ),
+                                                    color = if (idx < 3) colors.accentCrimson else colors.textDim,
+                                                    modifier = Modifier.width(28.dp)
+                                                )
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
                                                         text = art.artist ?: "Unknown Artist",
-                                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                        style = MaterialTheme.typography.titleMedium.copy(
+                                                            fontSize = 15.sp,
+                                                            fontWeight = FontWeight.Medium
+                                                        ),
                                                         color = colors.textPrimary,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis
                                                     )
                                                     Text(
-                                                        text = "${art.songs} unique tracks",
+                                                        text = "${art.songs} tracks",
                                                         style = MaterialTheme.typography.bodyMedium,
                                                         color = colors.textMuted
                                                     )
                                                 }
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                                TerminalBadge(text = "${art.plays} PLAYS", accent = colors.accentCrimson)
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Text(
+                                                    text = "${art.plays} plays",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = MonoFontFamily,
+                                                        fontSize = 12.sp
+                                                    ),
+                                                    color = colors.textMuted
+                                                )
                                             }
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(start = 32.dp),
+                                                thickness = 0.5.dp,
+                                                color = colors.borderHighlight.copy(alpha = if (colors.isDark) 0.55f else 0.40f)
+                                            )
                                         }
                                     }
                                 }
@@ -513,7 +523,7 @@ fun PartyAndStatsScreen(
                             AnimatedEntranceItem(index = 0) {
                                 CollapsingLargeEditorialTitle(
                                     title = stringResource(R.string.module_party),
-                                    eyebrow = "SYNCED GROUP AUDIO",
+                                    eyebrow = "Listen together live",
                                     trailingBadge = partyState.activeParty?.code,
                                     badgeAccent = colors.accentGreen,
                                     listState = partyListState
@@ -638,12 +648,12 @@ fun PartyAndStatsScreen(
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(
-                                                        text = "ROOM ${active.code}",
+                                                        text = "Room ${active.code}",
                                                         style = MaterialTheme.typography.headlineMedium,
-                                                        color = colors.accentCrimson
+                                                        color = colors.textPrimary
                                                     )
                                                     Text(
-                                                        text = partyState.syncStatus ?: "Host: ${active.hostName}",
+                                                        text = partyState.syncStatus ?: "Host · ${active.hostName}",
                                                         style = MaterialTheme.typography.labelMedium,
                                                         color = colors.accentGreen
                                                     )
@@ -656,7 +666,7 @@ fun PartyAndStatsScreen(
                                                         contentColor = colors.accentCrimson
                                                     ),
                                                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                                    shape = RoundedCornerShape(12.dp),
+                                                    shape = RoundedCornerShape(10.dp),
                                                     modifier = Modifier.testTag("party_leave_btn")
                                                 ) {
                                                     Text(
@@ -673,8 +683,8 @@ fun PartyAndStatsScreen(
                                             ) {
                                                 active.members.forEach { member ->
                                                     TerminalBadge(
-                                                        text = if (member.isHost) "${member.username} [HOST]" else member.username,
-                                                        accent = if (member.isHost) colors.accentCrimson else colors.accentCopperBright
+                                                        text = if (member.isHost) "${member.username} · Host" else member.username,
+                                                        accent = if (member.isHost) colors.accentCrimson else colors.textMuted
                                                     )
                                                 }
                                             }
@@ -798,16 +808,17 @@ private fun StatMetricCard(
     modifier: Modifier = Modifier
 ) {
     val colors = PiFlixTheme.colors
+    val reduceMotion = com.example.ui.components.LocalReduceMotion.current
     val animatedValue by animateIntAsState(
         targetValue = targetValue,
-        animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+        animationSpec = if (reduceMotion) tween(0) else tween(durationMillis = 680, easing = FastOutSlowInEasing),
         label = "statCountUp"
     )
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(14.dp),
         color = colors.cardSurface,
-        border = BorderStroke(1.dp, colors.borderHighlight)
+        border = BorderStroke(0.75.dp, colors.borderHighlight.copy(alpha = 0.72f))
     ) {
         Column(
             modifier = Modifier
@@ -852,7 +863,7 @@ private fun TopTracksBarChartCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("stats_top_tracks_chart"),
-        shape = RoundedCornerShape(22.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -865,10 +876,14 @@ private fun TopTracksBarChartCard(
             ) {
                 Text(
                     text = stringResource(R.string.stats_song_share_title),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = colors.accentCrimson
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.textPrimary
                 )
-                TerminalBadge(text = "TOP ${songs.size}", accent = colors.accentCopperBright)
+                Text(
+                    text = "Top ${songs.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textMuted
+                )
             }
 
             songs.forEachIndexed { idx, song ->
@@ -932,7 +947,7 @@ private fun ArtistShareDonutCard(
             colors.accentCrimson,
             colors.accentCopperBright,
             colors.accentGreen,
-            Color(0xFF6B8EBF),
+            StatsSlateSlice,
             colors.textDim
         )
     }
@@ -946,7 +961,7 @@ private fun ArtistShareDonutCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("stats_artist_donut_chart"),
-        shape = RoundedCornerShape(22.dp)
+        shape = RoundedCornerShape(14.dp)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -954,8 +969,8 @@ private fun ArtistShareDonutCard(
         ) {
             Text(
                 text = stringResource(R.string.stats_artist_mix_title),
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = colors.accentCopperBright
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1005,8 +1020,8 @@ private fun ArtistShareDonutCard(
                             color = colors.textPrimary
                         )
                         Text(
-                            text = "PLAYS",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            text = "plays",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = colors.textMuted
                         )
                     }

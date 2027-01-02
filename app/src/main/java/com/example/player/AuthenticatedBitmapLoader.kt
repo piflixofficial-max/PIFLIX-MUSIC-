@@ -57,16 +57,18 @@ class AuthenticatedBitmapLoader(
                         val path = uri.path ?: throw IllegalArgumentException("Empty file URI")
                         val file = File(path)
                         if (!file.exists()) throw IllegalStateException("Artwork file not found")
-                        decodeDownsampled(file.readBytes(), MAX_ART_PX)
+                        file.inputStream().use { stream ->
+                            decodeDownsampled(readBytesCapped(stream, MAX_ART_BYTES), MAX_ART_PX)
+                        }
                     }
                     "content" -> {
                         context.contentResolver.openInputStream(uri)?.use { stream ->
-                            decodeDownsampled(stream.readBytes(), MAX_ART_PX)
+                            decodeDownsampled(readBytesCapped(stream, MAX_ART_BYTES), MAX_ART_PX)
                         }
                     }
                     "android.resource" -> {
                         context.contentResolver.openInputStream(uri)?.use { stream ->
-                            decodeDownsampled(stream.readBytes(), MAX_ART_PX)
+                            decodeDownsampled(readBytesCapped(stream, MAX_ART_BYTES), MAX_ART_PX)
                         }
                     }
                     "http", "https" -> {
@@ -75,9 +77,13 @@ class AuthenticatedBitmapLoader(
                             if (!resp.isSuccessful) {
                                 throw IllegalStateException("Artwork HTTP ${resp.code}")
                             }
-                            val bytes = resp.body?.bytes()
-                                ?: throw IllegalStateException("Empty artwork response")
-                            decodeDownsampled(bytes, MAX_ART_PX)
+                            val body = resp.body ?: throw IllegalStateException("Empty artwork response")
+                            if (body.contentLength() > MAX_ART_BYTES) {
+                                throw IllegalStateException("Artwork exceeds maximum size")
+                            }
+                            body.byteStream().use { stream ->
+                                decodeDownsampled(readBytesCapped(stream, MAX_ART_BYTES), MAX_ART_PX)
+                            }
                         }
                     }
                     else -> throw IllegalArgumentException("Unsupported artwork URI scheme: ${uri.scheme}")
@@ -112,11 +118,28 @@ class AuthenticatedBitmapLoader(
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
+    private fun readBytesCapped(input: java.io.InputStream, maxBytes: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val read = input.read(buf)
+            if (read <= 0) break
+            total += read
+            if (total > maxBytes) {
+                throw IllegalStateException("Artwork exceeds maximum size")
+            }
+            out.write(buf, 0, read)
+        }
+        return out.toByteArray()
+    }
+
     fun release() {
         executor.shutdown()
     }
 
     companion object {
         private const val MAX_ART_PX = 512
+        private const val MAX_ART_BYTES = 8 * 1024 * 1024
     }
 }

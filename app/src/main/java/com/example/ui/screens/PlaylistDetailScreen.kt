@@ -75,8 +75,8 @@ import com.example.R
 import com.example.domain.model.DownloadProgress
 import com.example.domain.model.Track
 import com.example.ui.components.AnimatedEntranceItem
-import com.example.ui.components.ClayPanel
 import com.example.ui.components.CollageArtwork
+import com.example.ui.components.editorialParallax
 import com.example.ui.components.StatsCardSkeleton
 import com.example.ui.components.SwipeBackAnywhereContainer
 import com.example.ui.components.TerminalBadge
@@ -226,7 +226,10 @@ fun PlaylistDetailScreen(
                     }
                 }
                 if (collapseFraction > 0.05f) {
-                    HorizontalDivider(color = colors.borderHighlight)
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = colors.borderHighlight.copy(alpha = 0.55f)
+                    )
                 }
             }
 
@@ -239,30 +242,26 @@ fun PlaylistDetailScreen(
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
-                    top = 12.dp,
+                    top = 8.dp,
                     bottom = bottomContentPadding.calculateBottomPadding() + 24.dp
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (state.isLoading) {
                     item(key = "pl_detail_loading") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             StatsCardSkeleton()
-                            repeat(5) { TrackRowSkeleton() }
+                            repeat(5) { i -> TrackRowSkeleton(index = i) }
                         }
                     }
                 } else {
                     item(key = "pl_detail_header") {
                         AnimatedEntranceItem(index = 0) {
-                            ClayPanel(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(30.dp),
-                                elevated = true
-                            ) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(14.dp),
+                                        .padding(top = 8.dp, bottom = 8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     val posters = state.tracks.mapNotNull { it.artworkModel }.distinct().take(4)
@@ -270,10 +269,11 @@ fun PlaylistDetailScreen(
                                         posters = posters,
                                         imageLoader = imageLoader,
                                         modifier = Modifier
-                                            .fillMaxWidth(0.58f)
+                                            .fillMaxWidth(0.56f)
                                             .aspectRatio(1f)
-                                            .shadow(10.dp, RoundedCornerShape(16.dp)),
-                                        cornerRadius = 16.dp
+                                            .editorialParallax(listState, factor = 0.20f)
+                                            .shadow(8.dp, RoundedCornerShape(12.dp)),
+                                        cornerRadius = 12.dp
                                     )
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Row(
@@ -374,7 +374,7 @@ fun PlaylistDetailScreen(
                                                 contentColor = Color.White
                                             ),
                                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(10.dp),
                                             modifier = Modifier
                                                 .defaultMinSize(minHeight = 48.dp)
                                                 .testTag("playlist_shuffle_all")
@@ -396,7 +396,7 @@ fun PlaylistDetailScreen(
                                             enabled = state.tracks.isNotEmpty(),
                                             modifier = Modifier
                                                 .size(48.dp)
-                                                .clip(RoundedCornerShape(14.dp))
+                                                .clip(RoundedCornerShape(10.dp))
                                                 .background(colors.backgroundDeep)
                                                 .testTag("playlist_download_all")
                                         ) {
@@ -477,11 +477,11 @@ fun PlaylistDetailScreen(
 
                     if (isEditing && canEdit && state.playlistId != null) {
                         val pid = state.playlistId
-                        itemsIndexed(state.tracks, key = { _, t -> "edit_${t.id}" }) { idx, track ->
+                        itemsIndexed(state.tracks, key = { _, t -> "edit_${t.id}" }, contentType = { _, _ -> "playlist_edit_row" }) { idx, track ->
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = colors.cardSurface,
-                                border = BorderStroke(1.dp, colors.borderHighlight),
+                                border = BorderStroke(0.5.dp, colors.borderHighlight.copy(alpha = 0.5f)),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .animateItem()
@@ -497,7 +497,7 @@ fun PlaylistDetailScreen(
                                         imageLoader = imageLoader,
                                         contentDescription = track.title,
                                         modifier = Modifier.size(44.dp),
-                                        cornerRadius = 10.dp
+                                        cornerRadius = 6.dp
                                     )
                                     Spacer(Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -561,7 +561,7 @@ fun PlaylistDetailScreen(
                             }
                         }
                     } else {
-                        itemsIndexed(state.tracks, key = { _, t -> t.id }) { idx, track ->
+                        itemsIndexed(state.tracks, key = { _, t -> t.id }, contentType = { _, _ -> "playlist_track_row" }) { idx, track ->
                             Box(modifier = Modifier.animateItem()) {
                                 TrackRowItem(
                                     index = idx,

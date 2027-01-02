@@ -572,16 +572,23 @@ class MusicPlayerController(
             val steps = 10
             val stepMs = 20L
             for (i in 1..steps) {
+                if (player !== activePlayer || isCrossfading) {
+                    isFadingOutToPause = false
+                    transportFadeJob = null
+                    return@launch
+                }
                 val frac = i.toFloat() / steps
                 val gain = startVol * cos(frac * PI / 2.0).toFloat().coerceIn(0f, 1f)
                 player.volume = gain
                 delay(stepMs)
             }
-            player.pause()
-            player.volume = targetVol
+            if (player === activePlayer) {
+                player.pause()
+                player.volume = targetVol
+                onUserTransportAction?.invoke(track, false, player.currentPosition)
+            }
             isFadingOutToPause = false
             transportFadeJob = null
-            onUserTransportAction?.invoke(track, false, player.currentPosition)
         }
     }
 
@@ -602,12 +609,18 @@ class MusicPlayerController(
             val steps = 12
             val stepMs = 20L
             for (i in 1..steps) {
+                if (player !== activePlayer || isCrossfading) {
+                    transportFadeJob = null
+                    return@launch
+                }
                 val frac = i.toFloat() / steps
                 val gain = targetVol * sin(frac * PI / 2.0).toFloat().coerceIn(0f, 1f)
                 player.volume = gain
                 delay(stepMs)
             }
-            player.volume = targetVol
+            if (player === activePlayer) {
+                player.volume = targetVol
+            }
             transportFadeJob = null
         }
     }
@@ -669,15 +682,18 @@ class MusicPlayerController(
 
     fun playNextInQueue(track: Track) {
         val resolved = repository.resolvePlayableTrack(track)
+        var shouldLoadFirst = false
         _state.update { st ->
             if (st.queue.isEmpty() || st.currentIndex < 0) {
+                shouldLoadFirst = true
                 return@update st.copy(queue = listOf(resolved), currentIndex = 0)
             }
+            shouldLoadFirst = false
             val insertAt = (st.currentIndex + 1).coerceAtMost(st.queue.size)
             val updated = st.queue.toMutableList().apply { add(insertAt, resolved) }
             st.copy(queue = updated, plannedNextIndex = insertAt)
         }
-        if (_state.value.queue.size == 1 && activePlayer.mediaItemCount == 0) {
+        if (shouldLoadFirst) {
             loadAndPlayTrackOnActive(resolved, 0L, shouldPlay = true)
         } else {
             syncUpcomingPrequeue(activePlayer)
@@ -686,8 +702,9 @@ class MusicPlayerController(
 
     fun addToQueue(track: Track) {
         val resolved = repository.resolvePlayableTrack(track)
-        val wasEmpty = _state.value.queue.isEmpty()
+        var wasEmpty = false
         _state.update { st ->
+            wasEmpty = st.queue.isEmpty()
             val updated = st.queue + resolved
             st.copy(
                 queue = updated,
@@ -1339,8 +1356,12 @@ class MusicPlayerController(
     }
 
     fun stopAndClear() {
+        cancelTransportFade()
         cancelCrossfade()
         errorRecoveryJob?.cancel()
+        sleepEndAtMs = null
+        lastSavedTickSec = -10L
+        playRecordedForTrackId = null
         consecutiveAutoErrors = 0
         retriedTrackId = null
         isFetchingVibeTopUp = false
@@ -1356,11 +1377,13 @@ class MusicPlayerController(
         activeIsA = true
         transferAudioFocusTo(incoming = deckA, outgoing = deckB)
         _activeDeckFlow.value = deckA
-        _state.update { PlayerUiState() }
+        val keptPrefs = _state.value.preferences
+        _state.update { PlayerUiState(preferences = keptPrefs) }
         _progressState.value = PlaybackProgress()
     }
 
     fun release() {
+        cancelTransportFade()
         cancelCrossfade()
         errorRecoveryJob?.cancel()
         equalizerController.release()

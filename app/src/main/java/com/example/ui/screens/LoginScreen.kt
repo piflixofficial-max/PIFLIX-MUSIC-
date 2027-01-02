@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -21,6 +25,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -39,18 +45,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,46 +75,46 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.components.AnimatedEntranceItem
+import com.example.ui.components.LocalReduceMotion
+import com.example.ui.components.MotionTokens
 import com.example.ui.components.PiFlixThemeSwitch
 import com.example.ui.components.PiFlixWordmark
-import com.example.ui.theme.DarkBackground
-import com.example.ui.theme.DarkDimInk
-import com.example.ui.theme.DarkInk
-import com.example.ui.theme.DarkLiveGreen
-import com.example.ui.theme.DarkMutedInk
-import com.example.ui.theme.DarkOutline
-import com.example.ui.theme.DarkSurfaceCard
-import com.example.ui.theme.LightBackground
-import com.example.ui.theme.LightInk
-import com.example.ui.theme.LightMutedInk
-import com.example.ui.theme.LightOutline
-import com.example.ui.theme.PiFlixCopperHover
-import com.example.ui.theme.PiFlixCrimson
+import com.example.ui.theme.PiFlixTheme
 import com.example.ui.viewmodel.AuthUiState
 import com.example.ui.viewmodel.LoginMode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private enum class SubmitVisualState {
+    IDLE,
+    LOADING,
+    SUCCESS
+}
 
 @Composable
 fun LoginScreen(
@@ -121,6 +127,10 @@ fun LoginScreen(
     onForgotPassword: (String) -> Unit = {}
 ) {
     val focusManager = LocalFocusManager.current
+    val haptics = LocalHapticFeedback.current
+    val reduceMotion = LocalReduceMotion.current
+    val colors = PiFlixTheme.colors
+
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -131,557 +141,253 @@ fun LoginScreen(
     val successMsg = unauth?.successMessage
     val mode = unauth?.mode ?: LoginMode.LOGIN
 
+    var transientSuccessCheck by remember { mutableStateOf(false) }
+    LaunchedEffect(successMsg) {
+        if (!successMsg.isNullOrBlank()) {
+            transientSuccessCheck = true
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            delay(950L)
+            transientSuccessCheck = false
+        } else {
+            transientSuccessCheck = false
+        }
+    }
+
+    val buttonState = when {
+        authState is AuthUiState.Authenticated || transientSuccessCheck -> SubmitVisualState.SUCCESS
+        isSubmitting -> SubmitVisualState.LOADING
+        else -> SubmitVisualState.IDLE
+    }
+
+    BackHandler(enabled = mode != LoginMode.LOGIN && buttonState == SubmitVisualState.IDLE) {
+        onSetMode(LoginMode.LOGIN)
+    }
+
+    val errorShakeX = remember { Animatable(0f) }
+    LaunchedEffect(errorMsg) {
+        if (!errorMsg.isNullOrBlank() && !reduceMotion) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            val offsets = listOf(-14f, 12f, -8f, 6f, -3f, 0f)
+            offsets.forEach { target ->
+                errorShakeX.animateTo(target, tween(42, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(LightBackground)
+            .background(colors.canvasBg)
             .imePadding()
     ) {
-        // Subtle architectural dot grid on the warm ivory upper stage
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val stepPx = 22.dp.toPx()
-            val dotRadius = 1.35.dp.toPx()
-            var y = stepPx * 0.5f
-            while (y < size.height) {
-                var x = stepPx * 0.5f
-                while (x < size.width) {
-                    drawCircle(
-                        color = LightOutline,
-                        radius = dotRadius,
-                        center = Offset(x, y)
-                    )
-                    x += stepPx
-                }
-                y += stepPx
-            }
-        }
-
         if (authState is AuthUiState.Checking) {
-            AnimatedEntranceItem(
-                index = 0,
+            CheckingSessionView(
+                reduceMotion = reduceMotion,
                 modifier = Modifier.align(Alignment.Center)
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(
-                        painter = painterResource(id = R.drawable.piflix_icon_card),
-                        contentDescription = stringResource(R.string.app_name),
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .border(1.dp, LightOutline, RoundedCornerShape(18.dp))
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    PiFlixWordmark(height = 46.dp, tint = LightInk)
-                    Spacer(modifier = Modifier.height(22.dp))
-                    CircularProgressIndicator(color = PiFlixCrimson)
-                }
-            }
+            )
             return@Box
         }
 
-        val density = LocalDensity.current
-        val logoProgress = remember { Animatable(0f) }
-        val sheetProgress = remember { Animatable(0f) }
-        val formHeaderProgress = remember { Animatable(0f) }
-        val formFieldsProgress = remember { Animatable(0f) }
-        val formCtaProgress = remember { Animatable(0f) }
+        // Staggered spring entrance drivers for logo, tagline, pills, link, CTA, and footer
+        val logoAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+        val taglineAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+        val userFieldAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+        val passFieldAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+        val forgotAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+        val ctaAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
+        val footerAnim = remember { Animatable(if (reduceMotion) 1f else 0f) }
 
-        LaunchedEffect(Unit) {
-            launch {
-                logoProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 480, easing = FastOutSlowInEasing)
-                )
+        LaunchedEffect(reduceMotion) {
+            val drivers = listOf(logoAnim, taglineAnim, userFieldAnim, passFieldAnim, forgotAnim, ctaAnim, footerAnim)
+            if (reduceMotion) {
+                drivers.forEach { it.snapTo(1f) }
+                return@LaunchedEffect
             }
-            launch {
-                delay(90)
-                sheetProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = 0.84f,
-                        stiffness = 220f
-                    )
-                )
-            }
-            launch {
-                delay(200)
-                formHeaderProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                delay(260)
-                formFieldsProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
-                )
-            }
-            launch {
-                delay(330)
-                formCtaProgress.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
-                )
+            val delays = listOf(0L, 55L, 110L, 165L, 210L, 255L, 305L)
+            drivers.forEachIndexed { index, anim ->
+                launch {
+                    delay(delays[index])
+                    anim.animateTo(1f, MotionTokens.EntranceSpring)
+                }
             }
         }
 
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val slideDistancePx = with(density) { (maxHeight * 0.72f).toPx().coerceAtLeast(360f) }
-            val fieldLiftPx = with(density) { 22.dp.toPx() }
-            val logoLiftPx = with(density) { 18.dp.toPx() }
+        val density = LocalDensity.current
+        val liftPx = with(density) { 18.dp.toPx() }
+        val submitAction = {
+            if (buttonState == SubmitVisualState.IDLE) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                focusManager.clearFocus()
+                when (mode) {
+                    LoginMode.LOGIN -> onLogin(username, password)
+                    LoginMode.REGISTER -> onRegister(username, password)
+                    LoginMode.FORGOT_PASSWORD -> onForgotPassword(username)
+                }
+            }
+        }
 
-            Column(
-                modifier = Modifier.fillMaxSize(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Upper Light Ivory Stage
-                Box(
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            val isWide = maxWidth >= 720.dp
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Minimal top utility bar: back arrow on Request Access / Reset Password + Theme toggle
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(0.36f)
-                        .defaultMinSize(minHeight = 168.dp)
-                        .statusBarsPadding()
-                        .padding(horizontal = 24.dp, vertical = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    if (onToggleTheme != null) {
-                        Box(modifier = Modifier.align(Alignment.TopEnd)) {
-                            PiFlixThemeSwitch(isDark = isDarkTheme, onToggle = onToggleTheme)
+                    if (mode != LoginMode.LOGIN) {
+                        IconButton(
+                            onClick = { onSetMode(LoginMode.LOGIN) },
+                            enabled = buttonState == SubmitVisualState.IDLE,
+                            modifier = Modifier.testTag("login_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back to sign in",
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
+                    } else {
+                        Spacer(modifier = Modifier.size(48.dp))
                     }
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .graphicsLayer {
-                                val p = logoProgress.value
-                                alpha = p
-                                val s = 0.90f + 0.10f * p
-                                scaleX = s
-                                scaleY = s
-                                translationY = (1f - p) * logoLiftPx
-                            }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.piflix_icon_card),
-                                contentDescription = stringResource(R.string.app_name),
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .border(1.dp, LightOutline, RoundedCornerShape(14.dp))
-                            )
-                            PiFlixWordmark(height = 38.dp, tint = LightInk)
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Your music. Your flow.",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = LightMutedInk
-                        )
+                    if (onToggleTheme != null) {
+                        PiFlixThemeSwitch(isDark = isDarkTheme, onToggle = onToggleTheme)
+                    } else {
+                        Spacer(modifier = Modifier.size(48.dp))
                     }
                 }
 
-                // Lower Opaque Obsidian Rounded Sheet sliding cleanly up from below
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.64f)
-                        .graphicsLayer {
-                            val p = sheetProgress.value
-                            translationY = (1f - p) * slideDistancePx
-                            alpha = (p * 1.4f).coerceIn(0f, 1f)
-                        },
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Surface(
+                if (isWide) {
+                    Row(
                         modifier = Modifier
-                            .widthIn(max = 560.dp)
-                            .fillMaxSize(),
-                        shape = RoundedCornerShape(topStart = 34.dp, topEnd = 34.dp),
-                        color = DarkBackground,
-                        border = BorderStroke(1.dp, DarkOutline)
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 48.dp, vertical = 24.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(56.dp, Alignment.CenterHorizontally)
                     ) {
+                        BrandLockupHeader(
+                            mode = mode,
+                            centered = false,
+                            iconSize = 58.dp,
+                            wordmarkHeight = 46.dp,
+                            logoProgress = logoAnim.value,
+                            taglineProgress = taglineAnim.value,
+                            liftPx = liftPx,
+                            reduceMotion = reduceMotion,
+                            modifier = Modifier
+                                .weight(1f)
+                                .widthIn(max = 380.dp)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .widthIn(max = 380.dp)
+                                .verticalScroll(rememberScrollState())
+                                .graphicsLayer {
+                                    translationX = errorShakeX.value
+                                }
+                        ) {
+                            MinimalPillLoginForm(
+                                mode = mode,
+                                username = username,
+                                password = password,
+                                passwordVisible = passwordVisible,
+                                buttonState = buttonState,
+                                errorMsg = errorMsg,
+                                successMsg = successMsg,
+                                reduceMotion = reduceMotion,
+                                userProgress = userFieldAnim.value,
+                                passProgress = passFieldAnim.value,
+                                forgotProgress = forgotAnim.value,
+                                ctaProgress = ctaAnim.value,
+                                footerProgress = footerAnim.value,
+                                liftPx = liftPx,
+                                onUsernameChange = { username = it },
+                                onPasswordChange = { password = it },
+                                onTogglePasswordVisible = { passwordVisible = !passwordVisible },
+                                onSetMode = {
+                                    focusManager.clearFocus()
+                                    onSetMode(it)
+                                },
+                                onMoveFocusDown = { focusManager.moveFocus(FocusDirection.Down) },
+                                onSubmit = submitAction
+                            )
+                        }
+                    }
+                } else {
                     Column(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .navigationBarsPadding()
+                            .weight(1f)
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 24.dp, vertical = 28.dp)
-                            .animateContentSize(
-                                animationSpec = spring(stiffness = Spring.StiffnessMediumLow)
-                            ),
-                        verticalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 30.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            AnimatedContent(
-                                targetState = mode,
-                                transitionSpec = {
-                                    (fadeIn(tween(240, easing = FastOutSlowInEasing)) +
-                                        slideInVertically(tween(260, easing = FastOutSlowInEasing)) { it / 4 }) togetherWith
-                                        (fadeOut(tween(150)) +
-                                            slideOutVertically(tween(150)) { -it / 5 })
-                                },
-                                label = "loginModeHeading",
-                                modifier = Modifier.graphicsLayer {
-                                    val p = formHeaderProgress.value
-                                    alpha = p
-                                    translationY = (1f - p) * fieldLiftPx
-                                }
-                            ) { currentMode ->
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    val heading = buildAnnotatedString {
-                                        when (currentMode) {
-                                            LoginMode.LOGIN -> {
-                                                withStyle(SpanStyle(color = DarkMutedInk, fontWeight = FontWeight.Normal)) {
-                                                    append("Welcome ")
-                                                }
-                                                withStyle(SpanStyle(color = DarkInk, fontWeight = FontWeight.Bold)) {
-                                                    append("back")
-                                                }
-                                            }
-                                            LoginMode.REGISTER -> {
-                                                withStyle(SpanStyle(color = DarkMutedInk, fontWeight = FontWeight.Normal)) {
-                                                    append("Request ")
-                                                }
-                                                withStyle(SpanStyle(color = DarkInk, fontWeight = FontWeight.Bold)) {
-                                                    append("access")
-                                                }
-                                            }
-                                            LoginMode.FORGOT_PASSWORD -> {
-                                                withStyle(SpanStyle(color = DarkMutedInk, fontWeight = FontWeight.Normal)) {
-                                                    append("Reset ")
-                                                }
-                                                withStyle(SpanStyle(color = DarkInk, fontWeight = FontWeight.Bold)) {
-                                                    append("password")
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    Text(
-                                        text = heading,
-                                        style = MaterialTheme.typography.headlineLarge.copy(
-                                            fontSize = 30.sp,
-                                            lineHeight = 36.sp
-                                        )
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = when (currentMode) {
-                                            LoginMode.LOGIN -> "Sign in to stream your personal Pflix Music library."
-                                            LoginMode.REGISTER -> "Submit your account details to request listener access."
-                                            LoginMode.FORGOT_PASSWORD -> "Enter your username to send a password reset request."
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = DarkMutedInk
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            val pillFieldColors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = DarkSurfaceCard,
-                                unfocusedContainerColor = DarkSurfaceCard,
-                                disabledContainerColor = DarkSurfaceCard,
-                                focusedBorderColor = PiFlixCrimson,
-                                unfocusedBorderColor = DarkOutline,
-                                disabledBorderColor = DarkOutline,
-                                focusedTextColor = DarkInk,
-                                unfocusedTextColor = DarkInk,
-                                disabledTextColor = DarkMutedInk,
-                                focusedLeadingIconColor = PiFlixCrimson,
-                                unfocusedLeadingIconColor = DarkDimInk,
-                                focusedPlaceholderColor = DarkDimInk,
-                                unfocusedPlaceholderColor = DarkMutedInk,
-                                cursorColor = PiFlixCrimson
-                            )
-
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer {
-                                        val p = formFieldsProgress.value
-                                        alpha = p
-                                        translationY = (1f - p) * fieldLiftPx
-                                    }
-                            ) {
-                                OutlinedTextField(
-                                    value = username,
-                                    onValueChange = { username = it },
-                                    placeholder = {
-                                        Text(
-                                            text = stringResource(R.string.username_label),
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Default.Person,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    },
-                                    singleLine = true,
-                                    enabled = !isSubmitting,
-                                    colors = pillFieldColors,
-                                    shape = CircleShape,
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Text,
-                                        capitalization = KeyboardCapitalization.None,
-                                        autoCorrectEnabled = false,
-                                        imeAction = if (mode == LoginMode.FORGOT_PASSWORD) ImeAction.Done else ImeAction.Next
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onNext = { focusManager.moveFocus(FocusDirection.Down) },
-                                        onDone = {
-                                            if (!isSubmitting) {
-                                                focusManager.clearFocus()
-                                                if (mode == LoginMode.FORGOT_PASSWORD) {
-                                                    onForgotPassword(username)
-                                                }
-                                            }
-                                        }
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("login_username_input")
-                                )
-
-                                AnimatedVisibility(
-                                    visible = mode != LoginMode.FORGOT_PASSWORD,
-                                    enter = expandVertically(tween(240, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
-                                    exit = shrinkVertically(tween(180, easing = FastOutSlowInEasing)) + fadeOut(tween(130))
-                                ) {
-                                    Column {
-                                        Spacer(modifier = Modifier.height(14.dp))
-
-                                        OutlinedTextField(
-                                            value = password,
-                                            onValueChange = { password = it },
-                                            placeholder = {
-                                                Text(
-                                                    text = stringResource(R.string.password_label),
-                                                    style = MaterialTheme.typography.bodyMedium
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.Lock,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            },
-                                            singleLine = true,
-                                            enabled = !isSubmitting,
-                                            colors = pillFieldColors,
-                                            shape = CircleShape,
-                                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                            trailingIcon = {
-                                                IconButton(
-                                                    onClick = { passwordVisible = !passwordVisible },
-                                                    modifier = Modifier.defaultMinSize(48.dp, 48.dp)
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                                        contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                                        tint = DarkMutedInk
-                                                    )
-                                                }
-                                            },
-                                            keyboardOptions = KeyboardOptions(
-                                                keyboardType = KeyboardType.Password,
-                                                imeAction = ImeAction.Done
-                                            ),
-                                            keyboardActions = KeyboardActions(
-                                                onDone = {
-                                                    if (!isSubmitting) {
-                                                        focusManager.clearFocus()
-                                                        if (mode == LoginMode.REGISTER) {
-                                                            onRegister(username, password)
-                                                        } else {
-                                                            onLogin(username, password)
-                                                        }
-                                                    }
-                                                }
-                                            ),
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("login_password_input")
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (mode == LoginMode.LOGIN) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    contentAlignment = Alignment.CenterEnd
-                                ) {
-                                    Text(
-                                        text = "Forgot password?",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = PiFlixCopperHover,
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .clip(CircleShape)
-                                            .clickable { onSetMode(LoginMode.FORGOT_PASSWORD) }
-                                            .padding(horizontal = 8.dp, vertical = 14.dp)
-                                    )
-                                }
-                            } else {
-                                Spacer(modifier = Modifier.height(14.dp))
-                            }
-
-                            AnimatedVisibility(
-                                visible = !errorMsg.isNullOrBlank(),
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Column {
-                                    Surface(
-                                        color = DarkSurfaceCard,
-                                        shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, PiFlixCrimson),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = errorMsg.orEmpty(),
-                                            color = PiFlixCrimson,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                }
-                            }
-
-                            AnimatedVisibility(
-                                visible = !successMsg.isNullOrBlank(),
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Column {
-                                    Surface(
-                                        color = DarkSurfaceCard,
-                                        shape = RoundedCornerShape(14.dp),
-                                        border = BorderStroke(1.dp, DarkLiveGreen),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = successMsg.orEmpty(),
-                                            color = DarkLiveGreen,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(12.dp))
-                                }
-                            }
-
-                            Button(
-                                onClick = {
-                                    focusManager.clearFocus()
-                                    when (mode) {
-                                        LoginMode.LOGIN -> onLogin(username, password)
-                                        LoginMode.REGISTER -> onRegister(username, password)
-                                        LoginMode.FORGOT_PASSWORD -> onForgotPassword(username)
-                                    }
-                                },
-                                enabled = !isSubmitting,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = PiFlixCrimson,
-                                    contentColor = Color.White,
-                                    disabledContainerColor = DarkOutline,
-                                    disabledContentColor = DarkMutedInk
-                                ),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(54.dp)
-                                    .graphicsLayer {
-                                        val p = formCtaProgress.value
-                                        alpha = p
-                                        translationY = (1f - p) * fieldLiftPx
-                                        val s = 0.96f + 0.04f * p
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                                    .testTag("login_submit_button")
-                            ) {
-                                if (isSubmitting) {
-                                    CircularProgressIndicator(
-                                        color = Color.White,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = "Please wait...",
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                } else {
-                                    Text(
-                                        text = when (mode) {
-                                            LoginMode.LOGIN -> "Sign In"
-                                            LoginMode.REGISTER -> "Request Access"
-                                            LoginMode.FORGOT_PASSWORD -> "Reset Password"
-                                        },
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Bottom Mode Switch Footer
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 20.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                                .widthIn(max = 400.dp)
+                                .padding(bottom = 34.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            when (mode) {
-                                LoginMode.LOGIN -> {
-                                    Text(
-                                        text = "New to Pflix Music? ",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = DarkMutedInk
-                                    )
-                                    Text(
-                                        text = "Request Access",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = DarkInk,
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .clip(CircleShape)
-                                            .clickable { onSetMode(LoginMode.REGISTER) }
-                                            .padding(horizontal = 4.dp, vertical = 14.dp)
-                                    )
-                                }
-                                LoginMode.REGISTER, LoginMode.FORGOT_PASSWORD -> {
-                                    Text(
-                                        text = "Already have an account? ",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = DarkMutedInk
-                                    )
-                                    Text(
-                                        text = "Sign In",
-                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = DarkInk,
-                                        modifier = Modifier
-                                            .defaultMinSize(minHeight = 48.dp)
-                                            .clip(CircleShape)
-                                            .clickable { onSetMode(LoginMode.LOGIN) }
-                                            .padding(horizontal = 4.dp, vertical = 14.dp)
-                                    )
-                                }
+                            BrandLockupHeader(
+                                mode = mode,
+                                centered = true,
+                                iconSize = 52.dp,
+                                wordmarkHeight = 40.dp,
+                                logoProgress = logoAnim.value,
+                                taglineProgress = taglineAnim.value,
+                                liftPx = liftPx,
+                                reduceMotion = reduceMotion
+                            )
+
+                            Spacer(modifier = Modifier.height(44.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        translationX = errorShakeX.value
+                                    }
+                            ) {
+                                MinimalPillLoginForm(
+                                    mode = mode,
+                                    username = username,
+                                    password = password,
+                                    passwordVisible = passwordVisible,
+                                    buttonState = buttonState,
+                                    errorMsg = errorMsg,
+                                    successMsg = successMsg,
+                                    reduceMotion = reduceMotion,
+                                    userProgress = userFieldAnim.value,
+                                    passProgress = passFieldAnim.value,
+                                    forgotProgress = forgotAnim.value,
+                                    ctaProgress = ctaAnim.value,
+                                    footerProgress = footerAnim.value,
+                                    liftPx = liftPx,
+                                    onUsernameChange = { username = it },
+                                    onPasswordChange = { password = it },
+                                    onTogglePasswordVisible = { passwordVisible = !passwordVisible },
+                                    onSetMode = {
+                                        focusManager.clearFocus()
+                                        onSetMode(it)
+                                    },
+                                    onMoveFocusDown = { focusManager.moveFocus(FocusDirection.Down) },
+                                    onSubmit = submitAction
+                                )
                             }
                         }
                     }
@@ -690,4 +396,639 @@ fun LoginScreen(
         }
     }
 }
+
+@Composable
+private fun BrandLockupHeader(
+    mode: LoginMode,
+    centered: Boolean,
+    iconSize: Dp,
+    wordmarkHeight: Dp,
+    logoProgress: Float,
+    taglineProgress: Float,
+    liftPx: Float,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = PiFlixTheme.colors
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.graphicsLayer {
+                alpha = logoProgress.coerceIn(0f, 1f)
+                val s = 0.92f + 0.08f * logoProgress
+                scaleX = s
+                scaleY = s
+                translationY = (1f - logoProgress) * liftPx * 0.8f
+            }
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(iconSize)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(
+                        width = 0.75.dp,
+                        color = if (colors.isDark) Color.White.copy(alpha = 0.14f) else colors.borderHighlight.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.piflix_icon_card),
+                    contentDescription = stringResource(R.string.app_name),
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            PiFlixWordmark(
+                height = wordmarkHeight,
+                tint = colors.wordmarkTint
+            )
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(tween(MotionTokens.ReducedFadeMs)) togetherWith fadeOut(tween(MotionTokens.ReducedFadeMs))
+                } else {
+                    (fadeIn(tween(200, easing = FastOutSlowInEasing)) +
+                        slideInVertically(tween(220, easing = FastOutSlowInEasing)) { it / 4 }) togetherWith
+                        (fadeOut(tween(120)) +
+                            slideOutVertically(tween(120)) { -it / 5 })
+                }
+            },
+            label = "loginTaglineMode",
+            modifier = Modifier.graphicsLayer {
+                alpha = taglineProgress.coerceIn(0f, 1f)
+                translationY = (1f - taglineProgress) * liftPx * 0.65f
+            }
+        ) { currentMode ->
+            Text(
+                text = when (currentMode) {
+                    LoginMode.LOGIN -> stringResource(R.string.brand_tagline)
+                    LoginMode.REGISTER -> "Request listener access"
+                    LoginMode.FORGOT_PASSWORD -> "Reset your password"
+                },
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 20.sp,
+                    lineHeight = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp
+                ),
+                color = colors.textPrimary,
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalPillLoginForm(
+    mode: LoginMode,
+    username: String,
+    password: String,
+    passwordVisible: Boolean,
+    buttonState: SubmitVisualState,
+    errorMsg: String?,
+    successMsg: String?,
+    reduceMotion: Boolean,
+    userProgress: Float,
+    passProgress: Float,
+    forgotProgress: Float,
+    ctaProgress: Float,
+    footerProgress: Float,
+    liftPx: Float,
+    onUsernameChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onTogglePasswordVisible: () -> Unit,
+    onSetMode: (LoginMode) -> Unit,
+    onMoveFocusDown: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    val colors = PiFlixTheme.colors
+    val pillShape = RoundedCornerShape(50)
+    val fieldsEnabled = buttonState == SubmitVisualState.IDLE
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(
+                animationSpec = if (reduceMotion) tween(MotionTokens.ReducedFadeMs)
+                else spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMediumLow)
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        val pillFieldColors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = colors.cardSurface,
+            unfocusedContainerColor = colors.cardSurface,
+            disabledContainerColor = colors.cardSurface.copy(alpha = 0.65f),
+            focusedBorderColor = colors.textPrimary,
+            unfocusedBorderColor = if (colors.isDark) Color.Transparent else colors.borderHighlight.copy(alpha = 0.30f),
+            disabledBorderColor = Color.Transparent,
+            focusedTextColor = colors.textPrimary,
+            unfocusedTextColor = colors.textPrimary,
+            disabledTextColor = colors.textMuted,
+            focusedLeadingIconColor = colors.textPrimary,
+            unfocusedLeadingIconColor = colors.textMuted,
+            focusedPlaceholderColor = colors.textDim,
+            unfocusedPlaceholderColor = colors.textMuted,
+            cursorColor = colors.textPrimary
+        )
+
+        OutlinedTextField(
+            value = username,
+            onValueChange = onUsernameChange,
+            placeholder = {
+                Text(
+                    text = stringResource(R.string.username_label),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Outlined.Person,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .size(20.dp)
+                )
+            },
+            singleLine = true,
+            enabled = fieldsEnabled,
+            colors = pillFieldColors,
+            shape = pillShape,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                imeAction = if (mode == LoginMode.FORGOT_PASSWORD) ImeAction.Done else ImeAction.Next
+            ),
+            keyboardActions = KeyboardActions(
+                onNext = { onMoveFocusDown() },
+                onDone = { onSubmit() }
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .graphicsLayer {
+                    alpha = userProgress.coerceIn(0f, 1f)
+                    translationY = (1f - userProgress) * liftPx
+                }
+                .testTag("login_username_input")
+        )
+
+        AnimatedVisibility(
+            visible = mode != LoginMode.FORGOT_PASSWORD,
+            enter = expandVertically(tween(220, easing = FastOutSlowInEasing)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(160, easing = FastOutSlowInEasing)) + fadeOut(tween(120))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = passProgress.coerceIn(0f, 1f)
+                        translationY = (1f - passProgress) * liftPx
+                    }
+            ) {
+                Spacer(modifier = Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = onPasswordChange,
+                    placeholder = {
+                        Text(
+                            text = stringResource(R.string.password_label),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium)
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Key,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .size(20.dp)
+                        )
+                    },
+                    singleLine = true,
+                    enabled = fieldsEnabled,
+                    colors = pillFieldColors,
+                    shape = pillShape,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = onTogglePasswordVisible,
+                            enabled = fieldsEnabled,
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .defaultMinSize(48.dp, 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = { onSubmit() }
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("login_password_input")
+                )
+            }
+        }
+
+        // Right-aligned Forgot password link directly beneath password pill
+        if (mode == LoginMode.LOGIN) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = forgotProgress.coerceIn(0f, 1f)
+                        translationY = (1f - forgotProgress) * (liftPx * 0.6f)
+                    },
+                horizontalArrangement = Arrangement.End
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = fieldsEnabled) { onSetMode(LoginMode.FORGOT_PASSWORD) }
+                        .padding(horizontal = 8.dp)
+                ) {
+                    Text(
+                        text = "Forgot password?",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 13.sp
+                        ),
+                        color = colors.textPrimary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        } else {
+            Spacer(modifier = Modifier.height(22.dp))
+        }
+
+        // Inline feedback banners (flat hairline style)
+        AnimatedVisibility(
+            visible = !errorMsg.isNullOrBlank(),
+            enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(140)) + fadeOut(tween(100))
+        ) {
+            Column {
+                StatusBanner(
+                    message = errorMsg.orEmpty(),
+                    tint = colors.accentCrimson,
+                    isError = true
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !successMsg.isNullOrBlank(),
+            enter = expandVertically(tween(180)) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(140)) + fadeOut(tween(100))
+        ) {
+            Column {
+                StatusBanner(
+                    message = successMsg.orEmpty(),
+                    tint = colors.accentGreen,
+                    isError = false
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+
+        // Dark monochrome morphing pill CTA button (capsule -> spinner circle -> checkmark circle)
+        Box(
+            modifier = Modifier.graphicsLayer {
+                alpha = ctaProgress.coerceIn(0f, 1f)
+                translationY = (1f - ctaProgress) * liftPx
+                val s = 0.94f + 0.06f * ctaProgress
+                scaleX = s
+                scaleY = s
+            }
+        ) {
+            MorphingSubmitPillButton(
+                mode = mode,
+                state = buttonState,
+                reduceMotion = reduceMotion,
+                onClick = onSubmit
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
+        // Clean centered footer switch link directly beneath the pill button
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    alpha = footerProgress.coerceIn(0f, 1f)
+                    translationY = (1f - footerProgress) * (liftPx * 0.6f)
+                },
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            when (mode) {
+                LoginMode.LOGIN -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = fieldsEnabled) { onSetMode(LoginMode.REGISTER) }
+                            .padding(horizontal = 10.dp)
+                            .testTag("login_mode_register")
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "New user? ",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = colors.textMuted
+                            )
+                            Text(
+                                text = "Request access",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+                }
+                LoginMode.REGISTER -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = fieldsEnabled) { onSetMode(LoginMode.LOGIN) }
+                            .padding(horizontal = 10.dp)
+                            .testTag("login_mode_signin")
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Already have an account? ",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                color = colors.textMuted
+                            )
+                            Text(
+                                text = "Sign in",
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = colors.textPrimary
+                            )
+                        }
+                    }
+                }
+                LoginMode.FORGOT_PASSWORD -> {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = fieldsEnabled) { onSetMode(LoginMode.LOGIN) }
+                            .padding(horizontal = 10.dp)
+                            .testTag("login_mode_signin")
+                    ) {
+                        Text(
+                            text = "Back to Sign In",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MorphingSubmitPillButton(
+    mode: LoginMode,
+    state: SubmitVisualState,
+    reduceMotion: Boolean,
+    onClick: () -> Unit
+) {
+    val colors = PiFlixTheme.colors
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val isCompact = state != SubmitVisualState.IDLE
+    val buttonWidth by animateDpAsState(
+        targetValue = if (isCompact) 54.dp else 224.dp,
+        animationSpec = if (reduceMotion) tween(MotionTokens.ReducedFadeMs)
+        else spring(dampingRatio = 0.78f, stiffness = 360f),
+        label = "loginPillWidth"
+    )
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && state == SubmitVisualState.IDLE && !reduceMotion) 0.96f else 1f,
+        animationSpec = MotionTokens.TactileSpring,
+        label = "loginPillPressScale"
+    )
+    val containerColor by animateColorAsState(
+        targetValue = if (state == SubmitVisualState.SUCCESS) colors.accentGreen else colors.textPrimary,
+        animationSpec = tween(if (reduceMotion) MotionTokens.ReducedFadeMs else 220, easing = FastOutSlowInEasing),
+        label = "loginPillContainerColor"
+    )
+    val contentColor = if (state == SubmitVisualState.SUCCESS) Color.White else colors.canvasBg
+
+    Surface(
+        onClick = onClick,
+        enabled = state == SubmitVisualState.IDLE,
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(50),
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = Modifier
+            .width(buttonWidth)
+            .height(54.dp)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .testTag("login_submit_button")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            AnimatedContent(
+                targetState = state to mode,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn(tween(MotionTokens.ReducedFadeMs)) togetherWith fadeOut(tween(MotionTokens.ReducedFadeMs))
+                    } else {
+                        fadeIn(tween(170, delayMillis = 50)) togetherWith fadeOut(tween(110))
+                    }
+                },
+                label = "loginPillInnerState"
+            ) { (visual, currentMode) ->
+                when (visual) {
+                    SubmitVisualState.IDLE -> Text(
+                        text = when (currentMode) {
+                            LoginMode.LOGIN -> "LOGIN"
+                            LoginMode.REGISTER -> "REQUEST ACCESS"
+                            LoginMode.FORGOT_PASSWORD -> "RESET PASSWORD"
+                        },
+                        maxLines = 1,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.0.sp
+                        ),
+                        color = contentColor
+                    )
+                    SubmitVisualState.LOADING -> CircularProgressIndicator(
+                        color = contentColor,
+                        strokeWidth = 2.4.dp,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    SubmitVisualState.SUCCESS -> AnimatedCheckmark(
+                        color = contentColor,
+                        reduceMotion = reduceMotion,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedCheckmark(
+    color: Color,
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val progress = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            )
+        }
+    }
+
+    Canvas(modifier = modifier) {
+        val fullPath = Path().apply {
+            moveTo(size.width * 0.20f, size.height * 0.52f)
+            lineTo(size.width * 0.42f, size.height * 0.74f)
+            lineTo(size.width * 0.82f, size.height * 0.28f)
+        }
+        val measure = PathMeasure().apply { setPath(fullPath, false) }
+        val drawPath = Path()
+        measure.getSegment(0f, measure.length * progress.value, drawPath, true)
+        drawPath(
+            path = drawPath,
+            color = color,
+            style = Stroke(
+                width = 2.8.dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round
+            )
+        )
+    }
+}
+
+@Composable
+private fun StatusBanner(
+    message: String,
+    tint: Color,
+    isError: Boolean
+) {
+    Surface(
+        color = tint.copy(alpha = 0.09f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(0.75.dp, tint.copy(alpha = 0.38f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (isError) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = message,
+                color = tint,
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.Medium,
+                    lineHeight = 18.sp
+                ),
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CheckingSessionView(
+    reduceMotion: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val colors = PiFlixTheme.colors
+    val alpha = remember { Animatable(if (reduceMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduceMotion) {
+            alpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        }
+    }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.graphicsLayer { this.alpha = alpha.value }
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .border(0.75.dp, colors.borderHighlight, RoundedCornerShape(16.dp))
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.piflix_icon_card),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Spacer(modifier = Modifier.height(16.dp))
+        PiFlixWordmark(height = 44.dp, tint = colors.wordmarkTint)
+        Spacer(modifier = Modifier.height(22.dp))
+        CircularProgressIndicator(
+            color = colors.textPrimary,
+            strokeWidth = 2.5.dp,
+            modifier = Modifier.size(26.dp)
+        )
+    }
 }

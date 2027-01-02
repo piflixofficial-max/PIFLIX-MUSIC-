@@ -15,6 +15,8 @@ import com.example.domain.model.UserPlaylist
 import com.example.domain.model.toDomain
 import com.example.player.MusicPlayerController
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -118,6 +120,8 @@ class LibraryViewModel(
     private val rawTracks = MutableStateFlow<List<Track>>(emptyList())
     private val offlineMap = MutableStateFlow<Map<Int, OfflineTrackEntity>>(emptyMap())
     private var searchJob: Job? = null
+    private var libraryRefreshJob: Job? = null
+    private var detailLoadJob: Job? = null
     private var importPollJob: Job? = null
 
     init {
@@ -229,13 +233,26 @@ class LibraryViewModel(
                     return@launch
                 }
             }
-            val resume = repository.getAudioResume()
-            val mixes = repository.getSmartMixes().getOrDefault(emptyList())
-            val userPls = repository.getPlaylists().getOrDefault(emptyList())
-            val heavy = repository.getAudioTracks(tab = "heavy", sort = "plays", limit = 16)
-                .getOrDefault(emptyList())
-            val recent = repository.getAudioTracks(tab = "audio", sort = "added", limit = 20)
-                .getOrDefault(emptyList())
+            val (resume, mixes, userPls, heavy, recent) = coroutineScope {
+                val resumeDef = async { repository.getAudioResume() }
+                val mixesDef = async { repository.getSmartMixes().getOrDefault(emptyList()) }
+                val plsDef = async { repository.getPlaylists().getOrDefault(emptyList()) }
+                val heavyDef = async {
+                    repository.getAudioTracks(tab = "heavy", sort = "plays", limit = 16)
+                        .getOrDefault(emptyList())
+                }
+                val recentDef = async {
+                    repository.getAudioTracks(tab = "audio", sort = "added", limit = 20)
+                        .getOrDefault(emptyList())
+                }
+                HomeLoadResult(
+                    resume = resumeDef.await(),
+                    mixes = mixesDef.await(),
+                    playlists = plsDef.await(),
+                    heavy = heavyDef.await(),
+                    recent = recentDef.await()
+                )
+            }
 
             _homeState.update {
                 it.copy(
@@ -251,7 +268,8 @@ class LibraryViewModel(
     }
 
     fun refreshLibrary() {
-        viewModelScope.launch {
+        libraryRefreshJob?.cancel()
+        libraryRefreshJob = viewModelScope.launch {
             _libraryState.update { it.copy(isLoading = true, errorMessage = null) }
             val st = _libraryState.value
             if (st.isOfflineFallback && st.filter != LibraryFilter.OFFLINE) {
@@ -379,7 +397,8 @@ class LibraryViewModel(
     }
 
     fun openUserPlaylist(playlistId: Int) {
-        viewModelScope.launch {
+        detailLoadJob?.cancel()
+        detailLoadJob = viewModelScope.launch {
             _detailState.value = PlaylistDetailUiState(isLoading = true, playlistId = playlistId, isSmartMix = false)
             repository.getPlaylistTracks(playlistId).onSuccess { (name, tracks) ->
                 _detailState.value = PlaylistDetailUiState(
@@ -397,7 +416,8 @@ class LibraryViewModel(
     }
 
     fun openSmartMix(slug: String) {
-        viewModelScope.launch {
+        detailLoadJob?.cancel()
+        detailLoadJob = viewModelScope.launch {
             _detailState.value = PlaylistDetailUiState(isLoading = true, smartSlug = slug, isSmartMix = true)
             repository.getSmartMixDetail(slug).onSuccess { (summary, tracks) ->
                 _detailState.value = PlaylistDetailUiState(
@@ -686,3 +706,11 @@ class LibraryViewModel(
         }
     }
 }
+
+private data class HomeLoadResult(
+    val resume: ResumeResponse?,
+    val mixes: List<SmartMix>,
+    val playlists: List<UserPlaylist>,
+    val heavy: List<Track>,
+    val recent: List<Track>
+)

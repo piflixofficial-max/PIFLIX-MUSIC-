@@ -39,35 +39,35 @@ data class PiFlixExtendedColors(
 private val DarkExtended = PiFlixExtendedColors(
     isDark = true,
     canvasBg = DarkBackground,
-    backgroundDeep = Color(0xFF1A171A),
+    backgroundDeep = Color(0xFF0B0B0D),
     panelSurface = DarkSurface,
     cardSurface = DarkSurfaceCard,
     cardElevated = DarkSurfaceElevated,
     borderHighlight = DarkOutline,
-    borderShadow = Color(0xA6000000),
+    borderShadow = Color(0xB3000000),
     accentCrimson = PiFlixCrimson,
     accentCopper = PiFlixCopper,
     accentCopperBright = PiFlixCopperHover,
     accentPrimary = PiFlixCrimson,
     accentGreen = DarkLiveGreen,
-    wordmarkTint = PiFlixCreamLogo,
+    wordmarkTint = PiFlixCrimsonLogo,
     textPrimary = DarkInk,
     textMuted = DarkMutedInk,
     textDim = DarkDimInk,
     defaultGlow = DefaultGlowDark,
     splashBg = DarkBackground,
-    splashLogo = PiFlixCreamLogo
+    splashLogo = PiFlixCrimsonLogo
 )
 
 private val LightExtended = PiFlixExtendedColors(
     isDark = false,
     canvasBg = LightBackground,
-    backgroundDeep = LightSurfaceElevated,
+    backgroundDeep = Color(0xFFE2E8F0),
     panelSurface = LightSurface,
     cardSurface = LightSurfaceCard,
     cardElevated = LightSurfaceElevated,
     borderHighlight = LightOutline,
-    borderShadow = Color(0x4DB8A795),
+    borderShadow = Color(0x330F172A),
     accentCrimson = PiFlixCherry,
     accentCopper = PiFlixCopperLight,
     accentCopperBright = PiFlixCopperLightHover,
@@ -123,9 +123,9 @@ private val PiFlixLightScheme = lightColorScheme(
 )
 
 private val PiFlixShapes = Shapes(
-    small = RoundedCornerShape(14.dp),
-    medium = RoundedCornerShape(20.dp),
-    large = RoundedCornerShape(26.dp)
+    small = RoundedCornerShape(8.dp),
+    medium = RoundedCornerShape(12.dp),
+    large = RoundedCornerShape(16.dp)
 )
 
 object PiFlixTheme {
